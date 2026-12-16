@@ -216,6 +216,7 @@ main { position: relative; min-height: 300px; }
 .map-buttons button:last-child { border-bottom: none; }
 .map-buttons button.active { color: var(--accent); background: transparent; }
 .map-buttons button:hover { color: var(--ink); }
+.map-buttons button.broken { color: var(--bad); }
 .pin { background: var(--accent); color: var(--accent-ink); font: 700 12px var(--mono); min-width: 24px; height: 24px; padding: 0 6px; border-radius: 3px; display: grid; place-items: center; box-shadow: 0 2px 6px #000c; cursor: grab; margin-bottom: 6px; }
 .pin::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -1px; width: 2px; height: 6px; background: var(--accent); }
 .pin.pick { background: var(--ink); }

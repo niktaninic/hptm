@@ -93,6 +93,9 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 			if errors.Is(err, routing.ErrTileLimit) {
 				return e.NoContent(http.StatusNoContent)
 			}
+			if errors.Is(err, routing.ErrTilesDown) {
+				return e.Error(http.StatusServiceUnavailable, err.Error(), nil)
+			}
 			return e.Error(http.StatusBadGateway, err.Error(), nil)
 		}
 		e.Response.Header().Set("Cache-Control", "private, max-age=120")

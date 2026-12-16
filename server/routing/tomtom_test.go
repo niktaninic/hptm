@@ -1,0 +1,58 @@
+package routing
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// relative0 nie przyjmuje thickness (TomTom daje 400), a po błędzie nie dzwonimy w kółko
+func TestTrafficTileBreaker(t *testing.T) {
+	calls, status := 0, http.StatusBadRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if strings.Contains(r.URL.RawQuery, "thickness") {
+			t.Errorf("thickness w zapytaniu: %s", r.URL.RawQuery)
+		}
+		w.WriteHeader(status)
+		w.Write([]byte("png"))
+	}))
+	defer srv.Close()
+	reset := func() { tilesMu.Lock(); tiles = map[string]tile{}; tilesDownUntil = time.Time{}; tilesMu.Unlock() }
+	reset()
+	defer reset()
+	tt := &TomTom{URL: srv.URL, Key: "k"}
+	ctx := context.Background()
+
+	if _, err := tt.TrafficTile(ctx, 12, 1, 1, false); err == nil || errors.Is(err, ErrTilesDown) {
+		t.Fatalf("pierwszy błąd ma przejść jak jest: %v", err)
+	}
+	for i := 2; i < 30; i++ {
+		if _, err := tt.TrafficTile(ctx, 12, i, i, false); !errors.Is(err, ErrTilesDown) {
+			t.Fatalf("po 400 bezpiecznik ma trzymać, a jest %v", err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("po błędzie poszło %d zapytań do TomToma, ma być 1", calls)
+	}
+	if time.Until(tilesDownUntil) < 50*time.Minute {
+		t.Fatalf("4xx to długa przerwa, a jest %v", time.Until(tilesDownUntil))
+	}
+
+	reset()
+	status = http.StatusServiceUnavailable
+	tt.TrafficTile(ctx, 12, 1, 1, false)
+	if d := time.Until(tilesDownUntil); d > 3*time.Minute || d <= 0 {
+		t.Fatalf("5xx to krótka przerwa, a jest %v", d)
+	}
+
+	reset()
+	status = http.StatusOK
+	if png, err := tt.TrafficTile(ctx, 12, 1, 1, false); err != nil || string(png) != "png" {
+		t.Fatalf("zdrowy TomTom: %v %q", err, png)
+	}
+}

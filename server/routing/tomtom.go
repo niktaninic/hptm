@@ -162,7 +162,26 @@ type tile struct {
 var (
 	tilesMu sync.Mutex
 	tiles   = map[string]tile{}
+	// bezpiecznik: po błędzie TomToma przez chwilę w ogóle do niego nie dzwonimy. inaczej każde ruszenie
+	// mapą to kilkanaście kafelków → kilkanaście błędów, które i tak liczą się do limitu
+	tilesDownUntil time.Time
+	tilesDownErr   error
 )
+
+// po złym zapytaniu / kluczu (4xx) samo się nie naprawi - długa przerwa. 429 i 5xx to chwilowe.
+const (
+	tilesPauseBad   = time.Hour
+	tilesPauseFlaky = 2 * time.Minute
+)
+
+// ErrTilesDown - TomTom niedawno odpowiedział błędem, czekamy z kolejnymi zapytaniami.
+var ErrTilesDown = errors.New("kafelki ruchu wstrzymane po błędzie TomToma")
+
+func tilesTrip(err error, pause time.Duration) {
+	tilesMu.Lock()
+	tilesDownUntil, tilesDownErr = time.Now().Add(pause), err
+	tilesMu.Unlock()
+}
 
 // ErrTileLimit - dzienny limit kafelków wyczerpany.
 var ErrTileLimit = errors.New("limit kafelków TomTom na dziś wyczerpany")
@@ -184,12 +203,17 @@ func (t *TomTom) TrafficTile(ctx context.Context, z, x, y int, dark bool) ([]byt
 		stats.Cached("tomtom-tiles")
 		return c.png, nil
 	}
+	if time.Now().Before(tilesDownUntil) {
+		err := fmt.Errorf("%w (%v), znowu spróbuję o %s", ErrTilesDown, tilesDownErr, tilesDownUntil.Format("15:04"))
+		tilesMu.Unlock()
+		return nil, err
+	}
 	tilesMu.Unlock()
 	if used("tomtom-tiles") > DailyTileLimit-limitReserve {
 		return nil, ErrTileLimit
 	}
 
-	u := fmt.Sprintf("%s/traffic/map/4/tile/flow/%s/%d/%d/%d.png?tileSize=256&thickness=8&key=%s", t.URL, style, z, x, y, t.Key)
+	u := fmt.Sprintf("%s/traffic/map/4/tile/flow/%s/%d/%d/%d.png?tileSize=256&key=%s", t.URL, style, z, x, y, t.Key)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -205,7 +229,14 @@ func (t *TomTom) TrafficTile(ctx context.Context, z, x, y int, dark bool) ([]byt
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("TomTom: HTTP %d", resp.StatusCode)
+		err := fmt.Errorf("TomTom: HTTP %d", resp.StatusCode)
+		if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {
+			tilesTrip(err, tilesPauseBad)
+		} else {
+			tilesTrip(err, tilesPauseFlaky)
+		}
+		log.Printf("kafelki ruchu: %v - wstrzymuję", err)
+		return nil, err
 	}
 
 	tilesMu.Lock()

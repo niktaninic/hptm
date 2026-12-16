@@ -200,11 +200,26 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     })
   }, [poi, showPoi, styleLoads])
 
+  // pierwszy błąd kafelka ruchu wyłącza warstwę do kliknięcia w przycisk - bez tego każde ruszenie mapą
+  // to kolejna seria zapytań w TomToma (i w limit)
+  const [trafficError, setTrafficError] = useState("")
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    const onError = (ev: maplibregl.ErrorEvent & { sourceId?: string }) => {
+      if (ev.sourceId !== "traffic") return
+      const status = (ev.error as { status?: number } | undefined)?.status
+      setTrafficError(status ? `HTTP ${status}` : ev.error?.message || "błąd")
+    }
+    m.on("error", onError)
+    return () => { m.off("error", onError) }
+  }, [styleLoads])
+
   // natężenie ruchu (TomTom, jak w Mapach Google) - pod trasą, odświeżane co 2 minuty
   useEffect(() => {
     const m = map.current
     if (!m || !styleLoads) return
-    const on = traffic && showTraffic
+    const on = traffic && showTraffic && !trafficError
     const tiles = () => [`${window.location.origin}/map/traffic/{z}/{x}/{y}?dark=${theme === "dark" ? 1 : 0}&t=${Math.floor(Date.now() / 120000)}`]
     if (!on) {
       if (m.getLayer("traffic")) m.removeLayer("traffic")
@@ -217,7 +232,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     }
     const timer = setInterval(() => (m.getSource("traffic") as maplibregl.RasterTileSource | undefined)?.setTiles(tiles()), 120000)
     return () => clearInterval(timer)
-  }, [traffic, showTraffic, styleLoads, theme])
+  }, [traffic, showTraffic, styleLoads, theme, trafficError])
 
   // dopasowanie widoku tylko przy nowej linii (nie przy każdym ruchu telefonu)
   useEffect(() => {
@@ -324,7 +339,9 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
       <div ref={div} className="map" />
       <div className="map-buttons">
         <button title={theme === "dark" ? "jasna mapa" : "ciemna mapa"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
-        {traffic && <button title="natężenie ruchu" className={showTraffic ? "active" : ""} onClick={() => setShowTraffic(!showTraffic)}><IconTraffic /></button>}
+        {traffic && (trafficError
+          ? <button title={`korki nie działają (${trafficError}) - kliknij, żeby spróbować jeszcze raz`} className="broken" onClick={() => { setTrafficError(""); setShowTraffic(true) }}><IconTraffic /></button>
+          : <button title="natężenie ruchu" className={showTraffic ? "active" : ""} onClick={() => setShowTraffic(!showTraffic)}><IconTraffic /></button>)}
         <button title="sygnalizacja i znaki przy trasie" className={showPoi ? "active" : ""} onClick={() => setShowPoi(!showPoi)}><IconSigns /></button>
       </div>
     </>
