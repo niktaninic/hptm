@@ -22,7 +22,7 @@ import (
 var wgNets = func() []*net.IPNet {
 	def := "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 	var out []*net.IPNet
-	for _, c := range strings.Split(env("ADMIN_NETS", def)+",127.0.0.0/8,::1/128,172.16.0.0/12", ",") {
+	for _, c := range strings.Split(env("ADMIN_NETS", def), ",") {
 		if _, n, err := net.ParseCIDR(strings.TrimSpace(c)); err == nil {
 			out = append(out, n)
 		}
