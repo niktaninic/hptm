@@ -14,7 +14,7 @@ import (
 	"hptm/server/stats"
 )
 
-// bez danych osobowych w nagłówkach - sama nazwa programu.
+// no personal data in headers - just the program name.
 const userAgent = "hptm/0.1"
 
 var httpClient = stats.Client(60 * time.Second)
@@ -45,7 +45,7 @@ func do(req *http.Request, out any) error {
 	req.Header.Set("Accept-Language", "pl")
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		// błąd z net/http ma w sobie cały adres - razem z kluczem API; zostawiamy samą nazwę serwera
+		// an error from net/http contains the whole url - API key included; keep just the server name
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			return fmt.Errorf("%s: %v", req.URL.Host, ue.Err)

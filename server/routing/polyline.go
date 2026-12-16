@@ -1,9 +1,9 @@
-// package routing - trasa z routera (GraphHopper, Valhalla) i geokodowanie (Nominatim), z pamięcią podręczną.
+// package routing - route from a router (GraphHopper, Valhalla) and geocoding (Nominatim), with a cache.
 package routing
 
 import "hptm/server/engine"
 
-// decodePolyline - format Google/Valhalla; precyzja 6 dla Valhalli, 5 dla GraphHoppera.
+// decodePolyline - Google/Valhalla format; precision 6 for Valhalla, 5 for GraphHopper.
 func decodePolyline(s string, precision int) []engine.Point {
 	scale := 1.0
 	for range precision {

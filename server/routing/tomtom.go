@@ -14,13 +14,13 @@ import (
 	"hptm/server/stats"
 )
 
-// TomTom - prawdziwy ruch „na teraz” (traffic Flow, darmowo ~2500 zapytań dziennie). bez klucza nic nie robi.
+// TomTom - real traffic "right now" (traffic Flow, ~2500 free requests a day). does nothing without a key.
 type TomTom struct {
 	URL string // https://api.tomtom.com
 	Key string
 }
 
-// darmowe limity TomTom na dobę (Freemium): zwykłe zapytania i kafelki osobno. trochę zapasu zostawiamy.
+// free TomTom limits per day (Freemium): regular requests and tiles separately. we keep some reserve.
 const (
 	DailyLimit      = 2500
 	DailyTileLimit  = 50000
@@ -29,7 +29,7 @@ const (
 	tileCacheMaxLen = 3000
 )
 
-// used - ile dziś poszło do usługi (z liczników panelu deweloperskiego).
+// used - how many went to the service today (from the dev panel counters).
 func used(service string) int64 {
 	_, today := stats.Today()
 	c := today[service]
@@ -37,13 +37,13 @@ func used(service string) int64 {
 }
 
 const (
-	liveEvery = 5000.0 // m - co ile pytamy o ruch na trasie
-	liveMax   = 40     // najwięcej zapytań na jeden przejazd
-	// prawdziwy ruch ma sens tylko dla jazdy zaraz - na później zostaje model godzin szczytu
+	liveEvery = 5000.0 // m - how often we ask for traffic along the route
+	liveMax   = 40     // max requests per ride
+	// real traffic only makes sense for driving right now - for later the rush hour model stays
 	liveWindow = 45 * time.Minute
 )
 
-// pamięć ruchu w punktach: ta sama trasa liczona drugi raz w ciągu kilku minut nie zjada limitu TomTom
+// traffic cache per point: the same route computed again within minutes doesn't eat the TomTom limit
 const flowCacheTTL = 3 * time.Minute
 
 type flowHit struct {
@@ -56,7 +56,7 @@ var (
 	flowCache = map[string]flowHit{}
 )
 
-// flow - obecna / swobodna prędkość w punkcie (0...1). punkty zaokrąglone do ~100 m i pamiętane 3 min.
+// flow - current / free-flow speed at a point (0...1). points rounded to ~100 m and cached for 3 min.
 func (t *TomTom) flow(ctx context.Context, p engine.Point) (float64, error) {
 	key := fmt.Sprintf("%.3f,%.3f", p.Lat, p.Lon)
 	flowMu.Lock()
@@ -93,12 +93,12 @@ func (t *TomTom) flowNow(ctx context.Context, p engine.Point) (float64, error) {
 	}
 	f := r.Flow
 	if f.Closed || f.FreeFlow <= 0 || f.Confidence < 0.5 {
-		return 0, nil // nic pewnego - zostaje model
+		return 0, nil // nothing certain - the model stays
 	}
 	return min(1, f.Current/f.FreeFlow), nil
 }
 
-// LiveFlow - ruch w punktach trasy co ~5 km, jeśli jest klucz i jazda jest teraz. błędy nie przerywają liczenia.
+// LiveFlow - traffic at route points every ~5 km, if there's a key and the drive is now. errors don't stop the computing.
 func (r *Router) LiveFlow(ctx context.Context, rt engine.Route, departure time.Time) []engine.LiveFlow {
 	t := r.TomTom
 	if t == nil || t.Key == "" || len(rt.Points) < 2 {
@@ -111,7 +111,7 @@ func (r *Router) LiveFlow(ctx context.Context, rt engine.Route, departure time.T
 		log.Println("TomTom: dzienny limit prawie wyczerpany - ruch z modelu")
 		return nil
 	}
-	// punkty co liveEvery metrów (przy bardzo długiej trasie rzadziej, żeby nie przekroczyć liveMax)
+	// points every liveEvery metres (sparser on very long routes, so we don't exceed liveMax)
 	length := 0.0
 	for i := 1; i < len(rt.Points); i++ {
 		length += engine.Distance(rt.Points[i-1], rt.Points[i])
@@ -162,19 +162,19 @@ type tile struct {
 var (
 	tilesMu sync.Mutex
 	tiles   = map[string]tile{}
-	// bezpiecznik: po błędzie TomToma przez chwilę w ogóle do niego nie dzwonimy. inaczej każde ruszenie
-	// mapą to kilkanaście kafelków → kilkanaście błędów, które i tak liczą się do limitu
+	// circuit breaker: after a TomTom error we don't call it at all for a while. otherwise every map move
+	// is a dozen tiles → a dozen errors that count towards the limit anyway
 	tilesDownUntil time.Time
 	tilesDownErr   error
 )
 
-// po złym zapytaniu / kluczu (4xx) samo się nie naprawi - długa przerwa. 429 i 5xx to chwilowe.
+// after a bad request / key (4xx) it won't fix itself - long pause. 429 and 5xx are temporary.
 const (
 	tilesPauseBad   = time.Hour
 	tilesPauseFlaky = 2 * time.Minute
 )
 
-// ErrTilesDown - TomTom niedawno odpowiedział błędem, czekamy z kolejnymi zapytaniami.
+// ErrTilesDown - TomTom answered with an error recently, we hold off further requests.
 var ErrTilesDown = errors.New("traffic tiles paused after a TomTom error")
 
 func tilesTrip(err error, pause time.Duration) {
@@ -183,11 +183,11 @@ func tilesTrip(err error, pause time.Duration) {
 	tilesMu.Unlock()
 }
 
-// ErrTileLimit - dzienny limit kafelków wyczerpany.
+// ErrTileLimit - the daily tile limit is used up.
 var ErrTileLimit = errors.New("TomTom tile limit used up for today")
 
-// TrafficTile - kafelek natężenia ruchu (PNG 256 px, kolory jak w Mapach Google: zielony / pomarańczowy / czerwony).
-// pamięć na 2 minuty - kilka osób i odświeżanie panelu nie zjadają limitu.
+// TrafficTile - a traffic tile (256 px PNG, colours like Google Maps: green / orange / red).
+// cached for 2 minutes - several people and panel refreshes don't eat the limit.
 func (t *TomTom) TrafficTile(ctx context.Context, z, x, y int, dark bool) ([]byte, error) {
 	if t == nil || t.Key == "" {
 		return nil, errors.New("no TOMTOM_KEY")
@@ -240,7 +240,7 @@ func (t *TomTom) TrafficTile(ctx context.Context, z, x, y int, dark bool) ([]byt
 	}
 
 	tilesMu.Lock()
-	if len(tiles) >= tileCacheMaxLen { // sprzątanie: najpierw przeterminowane, a jak nie pomoże - wszystko
+	if len(tiles) >= tileCacheMaxLen { // cleanup: expired first, and if that's not enough - everything
 		for k, c := range tiles {
 			if time.Since(c.at) >= tileCacheTTL {
 				delete(tiles, k)

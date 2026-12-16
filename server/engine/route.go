@@ -1,36 +1,36 @@
-// package engine - symulacja jazdy samochodem po trasie: prędkości zależne od drogi i profilu,
-// przyspieszanie i hamowanie, zwalnianie na zakrętach, postoje na światłach i skrzyżowaniach,
-// szum GPS. wynik to gotowy przebieg (próbki co 1 s), który telefon tylko odtwarza.
+// package engine - simulating a car driving along a route: speeds depending on the road and profile,
+// acceleration and braking, slowing for bends, stops at lights and junctions,
+// GPS noise. the result is a ready ride (samples every 1 s) that the phone just plays back.
 package engine
 
-// point na trasie (stopnie, wysokość w metrach).
+// point on the route (degrees, altitude in metres).
 type Point struct {
 	Lat, Lon, Alt float64
 }
 
-// edge - kawałek trasy o stałych cechach drogi, od punktu From do To (indeksy w Route.Points).
+// edge - a piece of the route with constant road features, from point From to To (indexes in Route.Points).
 type Edge struct {
 	From, To int
-	// limit prędkości w km/h, 0 = nieznany.
+	// speed limit in km/h, 0 = unknown.
 	Limit int
-	// klasa drogi tak jak podaje router: motorway, trunk, primary, secondary, tertiary, unclassified,
+	// road class as the router reports it: motorway, trunk, primary, secondary, tertiary, unclassified,
 	// residential, service...
 	Class string
 	Name  string
-	// sygnalizacja świetlna na końcu krawędzi.
+	// traffic lights at the end of the edge.
 	Signal bool
-	// na końcu krawędzi wpada inna prawdziwa droga (nie wjazd na posesję).
+	// another real road joins at the end of the edge (not a driveway).
 	Junction bool
 }
 
-// maneuver - miejsce skrętu albo ronda (indeks w Route.Points).
+// maneuver - a turn or roundabout (index in Route.Points).
 type Maneuver struct {
 	Index      int
 	Turn       bool
 	Roundabout bool
 }
 
-// route z routera sprowadzona do wspólnej postaci (Valhalla, GraphHopper).
+// route from a router brought to a common shape (Valhalla, GraphHopper).
 type Route struct {
 	Points    []Point
 	Edges     []Edge
@@ -38,7 +38,7 @@ type Route struct {
 	Source    string
 }
 
-// klasy jazdy - to, czym steruje profil (suwaki w apce i panelu).
+// drive classes - what a profile controls (sliders in the app and the panel).
 const (
 	ClassMotorway    = "motorway"
 	ClassExpressway  = "expressway"
@@ -50,7 +50,7 @@ const (
 
 var DriveClasses = []string{ClassCity, ClassResidential, ClassLocal, ClassNational, ClassExpressway, ClassMotorway}
 
-// DriveClass - sprowadza klasę drogi z routera i limit do jednej z klas jazdy.
+// DriveClass - maps the router's road class and limit to one of the drive classes.
 func DriveClass(roadClass string, limit int) string {
 	switch roadClass {
 	case "motorway", "motorway_link":

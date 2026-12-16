@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// ride - to samo, co apka czyta w module :ride (ride.kt). kolumny próbek co 1 s.
+// ride - the same thing the app reads in the :ride module (Ride.kt). sample columns every 1 s.
 type Ride struct {
 	Version  int       `json:"version"`
 	ID       string    `json:"id"`
@@ -35,7 +35,7 @@ type Segment struct {
 	Class string  `json:"class"`
 }
 
-// summary przejazdu - do listy w panelu i apce.
+// ride summary - for the lists in the panel and the app.
 type Summary struct {
 	LengthM   float64 `json:"length_m"`
 	DurationS float64 `json:"duration_s"`
@@ -43,7 +43,7 @@ type Summary struct {
 	AvgKmh    float64 `json:"avg_kmh"`
 	Stops     int     `json:"stops"`
 	Source    string  `json:"source"`
-	// traffic - średni tłok na trasie (0 pusto ... 1 korek) i ile razy wyprzedzał.
+	// traffic - average traffic on the route (0 empty ... 1 jam) and how many times it overtook.
 	Traffic   float64 `json:"traffic"`
 	Overtakes int     `json:"overtakes"`
 }
@@ -53,30 +53,30 @@ type Options struct {
 	Profile  Profile
 	Seed     uint64
 	Loop     bool
-	// szum GPS (metry, odchylenie). 0 = domyślne 1.5 m, <0 = bez szumu (testy).
+	// GPS noise (metres, deviation). 0 = default 1.5 m, <0 = no noise (tests).
 	GPSNoise float64
-	// departure - kiedy rusza (tłok wg godzin szczytu). zero = zwyczajny dzienny ruch.
+	// departure - when it starts (rush hours). zero = normal daytime traffic.
 	Departure time.Time
-	// live - prawdziwy ruch w miejscach trasy (TomTom), ważniejszy od modelu.
+	// live - real traffic at places on the route (TomTom), beats the model.
 	Live []LiveFlow
-	// NoTraffic - bez innych aut (testy fizyki).
+	// NoTraffic - no other cars (physics tests).
 	NoTraffic bool
-	// stops - zaplanowane postoje (stacja, przerwa) w punktach, przez które jedzie trasa - po kolei.
+	// stops - planned stops (station, break) at points the route goes through - in order.
 	Stops []Stop
-	// signals - światła ustawione ręcznie z mapy: StopS > 0 = zawsze czerwone tyle sekund, 0 = zawsze zielone.
+	// signals - lights set by hand on the map: StopS > 0 = always red for that many seconds, 0 = always green.
 	Signals []SignalRule
-	// GreenWave - po zielonym następne światła w ciągu ~2 km prawie zawsze też zielone.
+	// GreenWave - after a green, the next lights within ~2 km are almost always green too.
 	GreenWave bool
 }
 
-// SignalRule - ręczne ustawienie świateł w punkcie (dopasowane do trasy w promieniu ~40 m).
+// SignalRule - lights set by hand at a point (matched to the route within ~40 m).
 type SignalRule struct {
 	Lat   float64 `json:"lat"`
 	Lon   float64 `json:"lon"`
 	StopS float64 `json:"stop_s"`
 }
 
-// stop - postój w punkcie trasy.
+// stop - a stop at a route point.
 type Stop struct {
 	Lat, Lon  float64
 	DurationS float64
@@ -85,24 +85,24 @@ type Stop struct {
 type Result struct {
 	Ride    Ride    `json:"ride"`
 	Summary Summary `json:"summary"`
-	// uproszczona linia trasy [[lat, lon], ...] do podglądu na mapie.
+	// simplified route line [[lat, lon], ...] for the map preview.
 	Line [][2]float64 `json:"line"`
 }
 
-const step = 5.0 // m - gęstość próbkowania trasy przy liczeniu prędkości
+const step = 5.0 // m - route sampling density when computing speeds
 
-// próbka trasy co ~5 m
+// route sample every ~5 m
 type pt struct {
 	s, lat, lon, alt float64
 	edge             int
 }
 
 type event struct {
-	stop float64 // sekundy stania (0 = bez zatrzymania)
-	vmax float64 // m/s - ograniczenie w tym miejscu (inf = brak)
+	stop float64 // seconds standing (0 = no stop)
+	vmax float64 // m/s - limit at this place (inf = none)
 }
 
-// simulate - liczy cały przejazd. deterministyczny dla tego samego ziarna.
+// simulate - computes the whole ride. deterministic for the same seed.
 func Simulate(rt Route, o Options) (Result, error) {
 	if len(rt.Points) < 2 || len(rt.Edges) == 0 {
 		return Result{}, errors.New("route too short")
@@ -114,8 +114,8 @@ func Simulate(rt Route, o Options) (Result, error) {
 	rng := rand.New(rand.NewPCG(o.Seed, o.Seed^0x9e3779b97f4a7c15))
 	uniform := func(r Range) float64 { return r.From + (r.To-r.From)*rng.Float64() }
 
-	// --- 1. trasa co 5 m, krawędź dla każdego odcinka linii
-	segEdge := make([]int, len(rt.Points)) // indeks krawędzi dla odcinka punkt[j]→punkt[j+1]
+	// --- 1. route every 5 m, an edge for every line segment
+	segEdge := make([]int, len(rt.Points)) // edge index for segment point[j]→point[j+1]
 	for i := range segEdge {
 		segEdge[i] = -1
 	}
@@ -124,7 +124,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 			segEdge[j] = k
 		}
 	}
-	for j := range segEdge { // dziury - bierzemy poprzednią krawędź
+	for j := range segEdge { // gaps - take the previous edge
 		if segEdge[j] < 0 {
 			if j > 0 {
 				segEdge[j] = segEdge[j-1]
@@ -159,7 +159,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 	}
 	idxAt := func(s float64) int { return min(n-1, max(0, int(math.Round(s/step)))) }
 
-	// --- 2. docelowa prędkość: odcinki o tej samej klasie i limicie, z losową bazą z zakresu + wahania
+	// --- 2. target speed: stretches with the same class and limit, a random base from the range + wobble
 	class := make([]string, len(rt.Edges))
 	for k, e := range rt.Edges {
 		class[k] = DriveClass(e.Class, e.Limit)
@@ -184,14 +184,14 @@ func Simulate(rt Route, o Options) (Result, error) {
 				}
 				prevKey = key
 			}
-			// wahania: proces Ornsteina-Uhlenbecka po drodze (w mieście szybsze zmiany)
+			// wobble: an Ornstein-Uhlenbeck process along the road (faster changes in town)
 			L := 400.0
 			if cl == ClassCity || cl == ClassResidential {
 				L = 120
 			}
 			ou += -ou*step/L + math.Sqrt(2*step/L)*rng.NormFloat64()
 			v := base * (1 + p.Variation*math.Max(-2.5, math.Min(2.5, ou)))
-			// wahania nie wychodzą ponad górę zakresu (wariat: autostrada 200-250, a nie 267)
+			// wobble doesn't go above the top of the range (maniac: motorway 200-250, not 267)
 			if r, ok := p.Classes[cl]; ok && v > r.To {
 				v = r.To - (v-r.To)*0.3
 			}
@@ -199,19 +199,19 @@ func Simulate(rt Route, o Options) (Result, error) {
 		}
 	}
 
-	// --- 2b. ruch: tłok wg godziny (albo prawdziwy z TomTom), wolniejsze auta przed nami i wyprzedzanie
+	// --- 2b. traffic: busyness by the hour (or real from TomTom), slower cars ahead and overtaking
 	level := make([]float64, n)
 	overtakes := 0
 	trafficSum := 0.0
 	if !o.NoTraffic {
-		// kiedy mniej więcej będzie w danym miejscu (z prędkości docelowych) - do godzin szczytu
-		live := make([]float64, n) // 0 = brak danych
+		// roughly when it'll be at a given place (from target speeds) - for rush hours
+		live := make([]float64, n) // 0 = no data
 		for _, lf := range o.Live {
 			if lf.Index < 0 || lf.Index >= len(pointS) || lf.Factor <= 0 {
 				continue
 			}
 			c := idxAt(pointS[lf.Index])
-			// próbka obowiązuje ±2,5 km (TomTom pytamy co ~5 km)
+			// a sample covers ±2.5 km (we ask TomTom every ~5 km)
 			for i := max(0, c-500); i < min(n, c+500); i++ {
 				live[i] = math.Max(0.1, math.Min(1, lf.Factor))
 			}
@@ -236,7 +236,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 			vmax[i] *= f
 		}
 
-		// wolniejsze auta poza miastem: dojeżdża, jedzie za nim, potem wyprzedza (albo tamten skręca)
+		// slower cars outside town: catches up, follows, then overtakes (or the other one turns off)
 		next := rng.ExpFloat64() * 1000 / math.Max(0.05, encounterRate(level[0], class[pts[0].edge]))
 		for i := 0; i < n; {
 			cl := class[pts[i].edge]
@@ -250,10 +250,10 @@ func Simulate(rt Route, o Options) (Result, error) {
 				i++
 				continue
 			}
-			slow := vmax[i] * (0.68 + 0.2*rng.Float64()) // ciężarówka, ktoś spokojniejszy
+			slow := vmax[i] * (0.68 + 0.2*rng.Float64()) // a truck, someone calmer
 			followM := uniform(p.Follow) * (1 + level[i])
 			if cl == ClassMotorway || cl == ClassExpressway {
-				followM *= 0.35 // dwa pasy - szybko zjeżdża na lewy
+				followM *= 0.35 // two lanes - moves to the left one quickly
 			}
 			end := min(n-1, i+int(followM/step))
 			for j := i; j <= end; j++ {
@@ -261,9 +261,9 @@ func Simulate(rt Route, o Options) (Result, error) {
 			}
 			i = end + 1
 			if level[min(n-1, i)] > 0.75 || i >= n-1 {
-				continue // w tłoku nie ma gdzie - tamten po prostu zjeżdża
+				continue // in traffic there's nowhere to go - the other one just turns off
 			}
-			// wyprzedzanie: przez chwilę szybciej niż zwykle (ale nie ponad auto i nie na zakręcie - to niżej)
+			// overtaking: faster than usual for a bit (but not above the car and not in a bend - that's below)
 			overtakes++
 			oEnd := min(n-1, i+int(uniform(p.Overtake)/step))
 			boost := 1 + p.OvertakeBoost*(0.7+0.6*rng.Float64())
@@ -274,7 +274,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 		}
 	}
 
-	// --- 3. zakręty: promień z różnicy kursu na ±40 m (ostre na ±15 m)
+	// --- 3. bends: radius from the heading change over ±40 m (sharp ones over ±15 m)
 	heading := make([]float64, n)
 	for i := range n - 1 {
 		heading[i] = Heading(point(pts[i]), point(pts[i+1]))
@@ -287,7 +287,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 			dth := math.Abs(rad(angleDiff(heading[a], heading[max(a, b-1)])))
 			ds := pts[b].s - pts[a].s
 			if w == 3 && dth < rad(35) {
-				continue // na krótkim oknie tylko naprawdę ostre zakręty (pomija „ząbki” z mapy)
+				continue // on the short window only really sharp bends (skips "teeth" from the map)
 			}
 			if dth > 1e-3 && ds > 0 {
 				R = math.Min(R, ds/dth)
@@ -296,12 +296,12 @@ func Simulate(rt Route, o Options) (Result, error) {
 		vmax[i] = math.Min(vmax[i], math.Sqrt(p.Lateral*R))
 	}
 
-	// --- 4. zdarzenia: skręty, ronda, światła, skrzyżowania w mieście
+	// --- 4. events: turns, roundabouts, lights, junctions in town
 	events := map[int]*event{}
 	addEvent := func(i int, stop, v float64) {
 		ev := events[i]
 		if ev == nil {
-			// sąsiednie zdarzenia (±30 m) łączymy w jedno
+			// neighbouring events (±30 m) merge into one
 			for d := -6; d <= 6; d++ {
 				if e2 := events[i+d]; e2 != nil {
 					ev = e2
@@ -337,7 +337,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 		}
 		addEvent(i, stop, v)
 	}
-	// ręczne światła: najbliższa próbka trasy (do ~40 m); czerwone od razu jako postój, zielone wyłączają losowanie obok
+	// lights by hand: nearest route sample (up to ~40 m); red becomes a stop right away, green turns off randomness nearby
 	ruled := map[int]bool{}
 	for _, r := range o.Signals {
 		best, bestD := -1, 40.0
@@ -365,11 +365,11 @@ func Simulate(rt Route, o Options) (Result, error) {
 		switch {
 		case e.Signal:
 			if ruled[i] {
-				continue // ustawione ręcznie
+				continue // set by hand
 			}
 			chance := p.RedChance
 			if o.GreenWave && pts[i].s-lastGreenS < 2000 {
-				chance *= 0.12 // zielona fala: rzadko trafia czerwone
+				chance *= 0.12 // green wave: rarely hits a red
 			}
 			if rng.Float64() < chance {
 				addEvent(i, uniform(p.RedStop), 0)
@@ -381,20 +381,20 @@ func Simulate(rt Route, o Options) (Result, error) {
 			if r < p.YieldChance*0.25 {
 				addEvent(i, uniform(p.YieldStop)*0.6, 0)
 			} else if r < p.YieldChance*0.25+0.15 {
-				addEvent(i, 0, (12+rng.Float64()*15)/3.6) // ktoś wyjeżdża, zwalniamy
+				addEvent(i, 0, (12+rng.Float64()*15)/3.6) // someone pulls out, we slow down
 			}
 		}
 	}
-	// korek w mieście: „stop and go” - co kawałek stanie na kilka sekund
+	// town jam: "stop and go" - stands for a few seconds every bit
 	if !o.NoTraffic {
-		for i := 20; i < n-20; i += 20 { // co 100 m
+		for i := 20; i < n-20; i += 20 { // every 100 m
 			if urban(i) && level[i] > 0.7 && rng.Float64() < (level[i]-0.7)*1.2 {
 				addEvent(i, 2+rng.Float64()*10, 0)
 			}
 		}
 	}
-	// zaplanowane postoje: po kolei wzdłuż trasy, pierwszy przejazd bliżej niż 30 m (przy „tam i z powrotem”
-	// trasa przechodzi tamtędy dwa razy - postój tylko za pierwszym), inaczej najbliższe miejsce dalej na trasie
+	// planned stops: in order along the route, the first pass closer than 30 m (on a round trip
+	// the route goes there twice - stop only the first time), otherwise the nearest place further on
 	from := 1
 	for _, st := range o.Stops {
 		if st.DurationS <= 0 {
@@ -407,11 +407,11 @@ func Simulate(rt Route, o Options) (Result, error) {
 			if d < bestD {
 				best, bestD = i, d
 			} else if bestD < 30 {
-				break // już przy punkcie i dalej się oddala - to ten przejazd
+				break // already at the point and moving away - that's the pass
 			}
 		}
 		if best < 0 || bestD > 500 {
-			continue // punkt daleko od trasy - router go pominął
+			continue // point far from the route - the router skipped it
 		}
 		ev := events[best]
 		if ev == nil {
@@ -430,7 +430,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 	}
 	vmax[0], vmax[n-1] = 0, 0
 
-	// --- 5. prędkości z ograniczeniem przyspieszania (w przód) i hamowania (w tył)
+	// --- 5. speeds with limited acceleration (forward) and braking (backward)
 	carV := math.Max(p.CarVmax, 60) / 3.6
 	v := make([]float64, n)
 	for i := 1; i < n; i++ {
@@ -443,7 +443,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 		v[i] = math.Min(v[i], math.Sqrt(v[i+1]*v[i+1]+2*p.Brake*ds))
 	}
 
-	// --- 6. czas: węzły (t, s, v), z postojami jako dwa węzły w tym samym miejscu
+	// --- 6. time: nodes (t, s, v), stops as two nodes at the same place
 	type knot struct{ t, s, v float64 }
 	knots := make([]knot, 0, n+len(events))
 	t := 0.0
@@ -464,17 +464,17 @@ func Simulate(rt Route, o Options) (Result, error) {
 			knots = append(knots, knot{t, pts[i].s, 0})
 		}
 	}
-	t += 3 // chwilę stoi na miejscu
+	t += 3 // stands at the destination for a moment
 	knots = append(knots, knot{t, length, 0})
 
-	// --- 7. próbki co 1 s
+	// --- 7. samples every 1 s
 	T := int(math.Ceil(t))
 	smp := Samples{}
 	noise := o.GPSNoise
 	if noise == 0 {
 		noise = 1.5
 	}
-	var nE, nN, nD float64 // szum GPS (OU w czasie, τ ≈ 15 s)
+	var nE, nN, nD float64 // GPS noise (OU in time, τ ≈ 15 s)
 	lastHeading := heading[0]
 	ki := 0
 	segs := []Segment{}
@@ -552,7 +552,7 @@ func point(p pt) Point { return Point{p.lat, p.lon, p.alt} }
 
 func round(x, scale float64) float64 { return math.Round(x*scale) / scale }
 
-// simplify - Douglas-Peucker z tolerancją w metrach; zwraca [[lat, lon], ...].
+// simplify - Douglas-Peucker with a tolerance in metres; returns [[lat, lon], ...].
 func Simplify(p []Point, tol float64) [][2]float64 {
 	if len(p) == 0 {
 		return nil
@@ -587,7 +587,7 @@ func Simplify(p []Point, tol float64) [][2]float64 {
 	return out
 }
 
-// distToSegment - metry od p do odcinka ab (rzut na płaszczyznę lokalną).
+// distToSegment - metres from p to segment ab (projection on a local plane).
 func distToSegment(p, a, b Point) float64 {
 	kx := math.Cos(rad(a.Lat)) * earthRadius * math.Pi / 180
 	ky := earthRadius * math.Pi / 180

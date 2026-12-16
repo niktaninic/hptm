@@ -16,18 +16,18 @@ import (
 	"hptm/server/stats"
 )
 
-// cache - pamięć podręczna (w PocketBase: kolekcja „cache”). klucz → JSON.
+// cache - the cache (in PocketBase: the "cache" collection). key → JSON.
 type Cache interface {
 	Get(key string, maxAge time.Duration) ([]byte, bool)
 	Put(key, kind string, data []byte)
 }
 
-// provider - Valhalla albo GraphHopper.
+// provider - Valhalla or GraphHopper.
 type provider interface {
 	Route(ctx context.Context, points []engine.Point) (engine.Route, error)
 }
 
-// router - GraphHopper (jak jest klucz), a jak padnie albo nie ma klucza - Valhalla. wyniki w pamięci.
+// router - GraphHopper (when there's a key), and if it fails or there's no key - Valhalla. results cached.
 type Router struct {
 	GH       *GraphHopper
 	Valhalla *Valhalla
@@ -52,7 +52,7 @@ func pointsKey(source string, points []engine.Point) string {
 	return "route:" + hex.EncodeToString(h[:12])
 }
 
-// route - z pamięci albo z routera. preferowane źródło: "graphhopper", "valhalla" albo "" (auto).
+// route - from cache or from a router. preferred source: "graphhopper", "valhalla" or "" (auto).
 func (r *Router) Route(ctx context.Context, points []engine.Point, preferred string) (engine.Route, error) {
 	if len(points) < 2 {
 		return engine.Route{}, errors.New("needs at least 2 points")
@@ -97,7 +97,7 @@ func (r *Router) Route(ctx context.Context, points []engine.Point, preferred str
 	return engine.Route{}, fmt.Errorf("couldn't find a route: %s", strings.Join(errs, "; "))
 }
 
-// search - geokodowanie z pamięcią.
+// search - geocoding with a cache.
 func (r *Router) Search(ctx context.Context, q string) ([]Place, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
@@ -129,7 +129,7 @@ func (r *Router) Search(ctx context.Context, q string) ([]Place, error) {
 	return p, nil
 }
 
-// reverse - nazwa dla punktu (z pamięcią; punkt zaokrąglony do ~10 m). jak geokoder padnie - same współrzędne.
+// reverse - a name for a point (cached; the point rounded to ~10 m). if the geocoder fails - just coordinates.
 func (r *Router) Reverse(ctx context.Context, lat, lon float64) Place {
 	key := fmt.Sprintf("rev:%.4f,%.4f", lat, lon)
 	fallback := Place{Name: fmt.Sprintf("%.5f, %.5f", lat, lon), Lat: lat, Lon: lon}
@@ -158,7 +158,7 @@ func (r *Router) Reverse(ctx context.Context, lat, lon float64) Place {
 	return p
 }
 
-// FuelAlong - stacje wzdłuż linii przebiegu (z pamięcią na 30 dni pod kluczem przebiegu).
+// FuelAlong - stations along a ride's line (cached for 30 days under the ride's key).
 func (r *Router) FuelAlong(ctx context.Context, key string, line [][2]float64) ([]Station, error) {
 	key = "fuel:" + key
 	if r.Cache != nil {
@@ -187,10 +187,10 @@ func (r *Router) FuelAlong(ctx context.Context, key string, line [][2]float64) (
 
 var (
 	poiMu      sync.Mutex
-	poiPending = map[string]chan struct{}{} // to samo zapytanie w toku (liczenie w tle + panel) - drugie czeka na pierwsze
+	poiPending = map[string]chan struct{}{} // the same query in flight (background computing + the panel) - the second one waits for the first
 )
 
-// POIAlong - sygnalizacja, znaki, przejazdy i fotoradary wzdłuż przebiegu (pamięć 30 dni pod kluczem przebiegu).
+// POIAlong - lights, signs, crossings and speed cameras along a ride (cached 30 days under the ride's key).
 func (r *Router) POIAlong(ctx context.Context, key string, line [][2]float64) ([]POI, error) {
 	key = "poi:" + key
 	for {
@@ -205,7 +205,7 @@ func (r *Router) POIAlong(ctx context.Context, key string, line [][2]float64) ([
 		}
 		poiMu.Unlock()
 		select {
-		case <-wait: // pierwsze skończone - wynik (albo błąd) jest już w pamięci, sprawdzamy jeszcze raz
+		case <-wait: // the first one finished - the result (or error) is cached now, check again
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}

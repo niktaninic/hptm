@@ -32,7 +32,7 @@ func TestCoordinates(t *testing.T) {
 	}
 }
 
-// fakeValhalla: /route z zapisanej odpowiedzi, /trace_attributes - po jednej krawędzi na odcinek linii
+// fakeValhalla: /route from a saved response, /trace_attributes - one edge per line segment
 func fakeValhalla(t *testing.T, calls *int) *httptest.Server {
 	route, err := os.ReadFile("testdata/valhalla_route.json")
 	if err != nil {
@@ -100,7 +100,7 @@ func TestValhallaWithViaPointAndCache(t *testing.T) {
 	if len(rt.Maneuvers) == 0 {
 		t.Error("no maneuvers")
 	}
-	// drugi odcinek (leg) dołączony bez powtórzonego punktu
+	// second leg joined without a repeated point
 	for i := 1; i < len(rt.Points); i++ {
 		if rt.Points[i] == rt.Points[i-1] {
 			t.Fatalf("repeated point %d", i)
@@ -110,7 +110,7 @@ func TestValhallaWithViaPointAndCache(t *testing.T) {
 	if _, err := r.Route(context.Background(), pts, ""); err != nil || calls != before {
 		t.Errorf("second request didn't come from cache (requests %d → %d)", before, calls)
 	}
-	// i da się z tego policzyć jazdę
+	// and a ride can be computed from it
 	p, _ := engine.ProfileByName("normal", nil)
 	res, err := engine.Simulate(rt, engine.Options{Profile: p, Seed: 1})
 	if err != nil || res.Summary.LengthM < 2000 {
@@ -139,7 +139,7 @@ func TestGraphHopper(t *testing.T) {
 	if len(rt.Maneuvers) != 1 || rt.Maneuvers[0].Index != 2 || rt.Points[1].Alt != 11 {
 		t.Fatalf("%+v %+v", rt.Maneuvers, rt.Points)
 	}
-	// zły klucz → router spada na Valhallę
+	// bad key → the router falls back to Valhalla
 	calls := 0
 	v := fakeValhalla(t, &calls)
 	defer v.Close()
@@ -150,7 +150,7 @@ func TestGraphHopper(t *testing.T) {
 	}
 }
 
-// na żywo (HPTM_LIVE=1): prawdziwa Valhalla, Warszawa → Kraków.
+// live (HPTM_LIVE=1): the real Valhalla, Warszawa → Kraków.
 func TestLiveValhalla(t *testing.T) {
 	if os.Getenv("HPTM_LIVE") == "" {
 		t.Skip("HPTM_LIVE=1 to query the real server")
@@ -170,7 +170,7 @@ func TestLiveValhalla(t *testing.T) {
 		t.Logf("%-7s %.0f km · %s · vmax %.0f · avg %.0f km/h · stops %d · samples %d",
 			name, s.LengthM/1000, (time.Duration(s.DurationS) * time.Second).String(), s.VmaxKmh, s.AvgKmh, s.Stops, len(res.Ride.Samples.T))
 	}
-	// tam i z powrotem (zawracanie w punkcie pośrednim)
+	// there and back (u-turn at a via point)
 	back, err := r.Route(context.Background(), []engine.Point{{Lat: 52.2297, Lon: 21.0122}, {Lat: 54.0985, Lon: 18.7905}, {Lat: 52.2297, Lon: 21.0122}}, "")
 	if err != nil {
 		t.Fatal("way back:", err)
@@ -190,7 +190,7 @@ func TestTomTomLiveFlow(t *testing.T) {
 	}))
 	defer srv.Close()
 	var pts []engine.Point
-	for i := 0; i <= 200; i++ { // ~22 km na północ
+	for i := 0; i <= 200; i++ { // ~22 km north
 		pts = append(pts, engine.Point{Lat: 54 + float64(i)*0.001, Lon: 18.7})
 	}
 	rt := engine.Route{Points: pts}

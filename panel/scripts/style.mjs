@@ -1,12 +1,12 @@
-// style mapy (ciemny, jasny) z @protomaps/basemaps → dist/map/style-*.json.
-// {{BASE_URL}} podmienia serwer na swój adres, a źródło „protomaps” na kafelki z wersją mapy
-// (GET /map/style/dark.json), więc ten sam plik działa wszędzie.
+// map styles (dark, light) from @protomaps/basemaps → dist/map/style-*.json.
+// the server swaps {{BASE_URL}} for its own address and the "protomaps" source for versioned tiles
+// (GET /map/style/dark.json), so the same file works everywhere.
 import { mkdirSync, writeFileSync } from "node:fs"
 import { layers, namedFlavor } from "@protomaps/basemaps"
 
 mkdirSync("dist/map", { recursive: true })
 
-// ciemna mapa pod „tachograf”: ciepły grafit zamiast chłodnej szarości, drogi jak asfalt, żółta trasa ma odstawać
+// dark map for the "tachograph" look: warm graphite instead of cold grey, roads like asphalt, the yellow route has to pop
 const warmDark = {
   ...namedFlavor("dark"),
   background: "#11120e", earth: "#161712", water: "#0f1a1f", ocean_label: "#4f6670",
@@ -32,7 +32,7 @@ for (const flavor of ["dark", "light"]) {
     sources: {
       protomaps: {
         type: "vector",
-        tiles: ["{{BASE_URL}}/map/tiles/latest/{z}/{x}/{y}.mvt"], // serwer wstawia wersję, zoom i granice
+        tiles: ["{{BASE_URL}}/map/tiles/latest/{z}/{x}/{y}.mvt"], // the server puts in the version, zooms and bounds
         attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>',
       },
     },

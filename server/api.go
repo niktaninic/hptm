@@ -29,22 +29,22 @@ type rideRequest struct {
 	Name    string                  `json:"name,omitempty"`
 	Profile string                  `json:"profile,omitempty"`
 	Classes map[string]engine.Range `json:"classes,omitempty"`
-	// loop - po dojechaniu jedzie od nowa (trasa domknięta do startu).
+	// loop - drives again after arriving (route closed back to the start).
 	Loop bool `json:"loop,omitempty"`
-	// RoundTrip - tam i z powrotem tą samą drogą.
+	// RoundTrip - there and back on the same road.
 	RoundTrip bool   `json:"round_trip,omitempty"`
 	Source    string `json:"source,omitempty"` // "", "graphhopper", "valhalla"
 	Seed      uint64 `json:"seed,omitempty"`
-	// departure - kiedy rusza (RFC 3339); puste = teraz. od tego zależy tłok na drogach.
+	// departure - when it starts (RFC 3339); empty = now. traffic depends on it.
 	Departure string `json:"departure,omitempty"`
-	// signals - światła klikniete na mapie (zawsze czerwone n s / zawsze zielone), GreenWave - zielona fala
+	// signals - lights clicked on the map (always red n s / always green), GreenWave - green wave
 	Signals   []engine.SignalRule `json:"signals,omitempty"`
 	GreenWave bool                `json:"green_wave,omitempty"`
 }
 
-const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // bez 0/O i 1/I
+const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // no 0/O and 1/I
 
-// ogranicza liczbę naraz liczonych przebiegów (mały kontener)
+// limits how many rides are computed at once (small container)
 var computing = make(chan struct{}, 2)
 
 func isDevice(e *core.RequestEvent) bool {
@@ -54,13 +54,13 @@ func isDevice(e *core.RequestEvent) bool {
 func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	g := se.Router.Group("/api/hptm")
 
-	// profile jazdy (do suwaków)
+	// driving profiles (for the sliders)
 	g.GET("/profiles", func(e *core.RequestEvent) error {
 		return e.JSON(http.StatusOK, map[string]any{"profiles": engine.Profiles, "classes": engine.DriveClasses,
 			"features": map[string]bool{"traffic": router.TomTom.Key != "", "fuel": router.Overpass != nil, "poi": router.Overpass != nil, "notify": ntfyURL != ""}})
 	}).Bind(apis.RequireAuth())
 
-	// wyszukiwarka miejsc (Nominatim z pamięcią) albo „lat, lon”
+	// place search (Nominatim with a cache) or "lat, lon"
 	g.GET("/search", func(e *core.RequestEvent) error {
 		res, err := router.Search(e.Request.Context(), e.Request.URL.Query().Get("q"))
 		if err != nil {
@@ -69,7 +69,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return e.JSON(http.StatusOK, map[string]any{"results": res})
 	}).Bind(apis.RequireAuth())
 
-	// nazwa miejsca dla punktu z mapy (przytrzymanie palca w panelu)
+	// place name for a point from the map (long press in the panel)
 	g.GET("/reverse", func(e *core.RequestEvent) error {
 		q := e.Request.URL.Query()
 		lat, e1 := strconv.ParseFloat(q.Get("lat"), 64)
@@ -80,7 +80,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return e.JSON(http.StatusOK, router.Reverse(e.Request.Context(), lat, lon))
 	}).Bind(apis.RequireAuth())
 
-	// natężenie ruchu na mapie (kafelki TomTom przez nas - klucz zostaje na serwerze)
+	// traffic on the map (TomTom tiles through us - the key stays on the server)
 	se.Router.GET("/map/traffic/{z}/{x}/{y}", func(e *core.RequestEvent) error {
 		z, e1 := strconv.Atoi(e.Request.PathValue("z"))
 		x, e2 := strconv.Atoi(e.Request.PathValue("x"))
@@ -102,7 +102,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return e.Blob(http.StatusOK, "image/png", png)
 	}).Bind(apis.RequireAuth())
 
-	// trasa + symulacja jazdy → zapisany przebieg
+	// route + drive simulation → a saved ride
 	g.POST("/rides", func(e *core.RequestEvent) error {
 		var req rideRequest
 		if err := e.BindBody(&req); err != nil {
@@ -127,7 +127,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 				pts = append(pts, engine.Point{Lat: req.Points[i].Lat, Lon: req.Points[i].Lon})
 			}
 		} else if req.Loop && engine.Distance(pts[0], pts[len(pts)-1]) > 50 {
-			pts = append(pts, pts[0]) // pętla domyka się do startu
+			pts = append(pts, pts[0]) // the loop closes back to the start
 		}
 		if req.Name == "" {
 			req.Name = routeName(req, tr(e.Request, "pl", "en") == "pl")
@@ -188,7 +188,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		if err := e.App.Save(rec); err != nil {
 			return err
 		}
-		// znaki przy trasie liczą się w tle (Overpass bywa wolny) - zanim panel o nie spyta, często są już w pamięci
+		// signs along the route are computed in the background (Overpass can be slow) - by the time the panel asks, they're often cached
 		go func(line [][2]float64) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
@@ -200,28 +200,28 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		})
 	}).Bind(apis.RequireAuth(), apis.BodyLimit(1<<20))
 
-	// pełny przebieg (próbki) do odtworzenia na telefonie
+	// the full ride (samples) to play on the phone
 	g.GET("/rides/{id}", func(e *core.RequestEvent) error {
 		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
 		if err != nil {
 			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil)
 		}
 		if !canSeeRide(e, rec) {
-			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // cudzy - udajemy, że nie ma
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // someone else's - pretend it doesn't exist
 		}
 		raw, _ := rec.Get("data").(types.JSONRaw)
 		e.Response.Header().Set("Cache-Control", "private, max-age=86400")
 		return e.Blob(http.StatusOK, "application/json", raw)
-	}).Bind(apis.RequireAuth()) // gzip robi warstwa www (web.go)
+	}).Bind(apis.RequireAuth()) // gzip is done by the web layer (web.go)
 
-	// stacje paliw wzdłuż policzonego przebiegu (edytor postojów w panelu)
+	// fuel stations along a computed ride (stop editor in the panel)
 	g.GET("/rides/{id}/fuel", func(e *core.RequestEvent) error {
 		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
 		if err != nil {
 			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil)
 		}
 		if !canSeeRide(e, rec) {
-			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // cudzy - udajemy, że nie ma
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // someone else's - pretend it doesn't exist
 		}
 		var line [][2]float64
 		if err := rec.UnmarshalJSONField("line", &line); err != nil || len(line) < 2 {
@@ -234,14 +234,14 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return e.JSON(http.StatusOK, map[string]any{"stations": st})
 	}).Bind(apis.RequireAuth())
 
-	// sygnalizacja, STOP, przejścia, przejazdy kolejowe i fotoradary przy przebiegu (mapa w panelu i w apce)
+	// lights, STOP, crossings, rail crossings and speed cameras along a ride (map in the panel and the app)
 	g.GET("/rides/{id}/poi", func(e *core.RequestEvent) error {
 		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
 		if err != nil {
 			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil)
 		}
 		if !canSeeRide(e, rec) {
-			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // cudzy - udajemy, że nie ma
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // someone else's - pretend it doesn't exist
 		}
 		var line [][2]float64
 		if err := rec.UnmarshalJSONField("line", &line); err != nil || len(line) < 2 {
@@ -259,9 +259,9 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return e.JSON(http.StatusOK, map[string]any{"poi": p, "counts": counts})
 	}).Bind(apis.RequireAuth())
 
-	// panel: nowy kod parowania (QR) - ważny 10 minut, jednorazowy
+	// panel: a new pairing code (QR) - valid for 10 minutes, single use
 	g.POST("/pairing", func(e *core.RequestEvent) error {
-		// trusted: „mój telefon” (widzi wszystko) czy cudzy (tylko swoje). bez body = cudzy, bezpieczniej
+		// trusted: "my phone" (sees everything) or someone else's (only its own). no body = someone else's, safer
 		var b struct {
 			Trusted bool `json:"trusted"`
 		}
@@ -283,7 +283,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return e.JSON(http.StatusOK, map[string]any{"code": code, "expires": expires, "link": link})
 	}).Bind(apis.RequireSuperuserAuth())
 
-	// telefon: kod z QR → konto urządzenia + token
+	// phone: code from the QR → device account + token
 	g.POST("/pair", func(e *core.RequestEvent) error {
 		var b struct {
 			Code  string `json:"code"`
@@ -328,7 +328,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return apis.RecordAuthResponse(e, dev, "code", nil)
 	}).Bind(apis.BodyLimit(4096))
 
-	// telefon: stan i pozycja (co kilka sekund) → panel widzi przez realtime
+	// phone: state and position (every few seconds) → the panel sees it via realtime
 	g.POST("/state", func(e *core.RequestEvent) error {
 		if !isDevice(e) {
 			return e.ForbiddenError(tr(e.Request, "tylko dla urządzeń", "devices only"), nil)
@@ -357,7 +357,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return e.NoContent(http.StatusNoContent)
 	}).Bind(apis.RequireAuth("devices"), apis.BodyLimit(4096))
 
-	// panel: polecenie dla telefonu (jedź / pauza / wznów / tempo / stop)
+	// panel: a command for a phone (drive / pause / resume / rate / stop)
 	g.POST("/devices/{id}/command", func(e *core.RequestEvent) error {
 		var b struct {
 			Action string  `json:"action"`
@@ -393,7 +393,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		return e.JSON(http.StatusOK, cmd)
 	}).Bind(apis.RequireSuperuserAuth())
 
-	// panel: zaplanuj start o godzinie (serwer wyśle „jedź”, telefon nic nie musi pamiętać)
+	// panel: schedule a start at a time (the server sends "drive", the phone doesn't have to remember anything)
 	g.POST("/devices/{id}/schedule", func(e *core.RequestEvent) error {
 		if !e.HasSuperuserAuth() && !(isDevice(e) && e.Auth.Id == e.Request.PathValue("id")) {
 			return e.ForbiddenError(tr(e.Request, "tylko panel albo ten telefon", "only the panel or this phone"), nil)
@@ -444,8 +444,8 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	}).Bind(apis.RequireAuth())
 }
 
-// runSchedules - co kilka sekund: zaplanowane starty, których czas minął → polecenie „jedź”.
-// jak serwer leżał w chwili startu, telefon rusza od miejsca, w którym by już był (from_s).
+// runSchedules - every few seconds: scheduled starts whose time has come → a "drive" command.
+// if the server was down at start time, the phone starts from where it would already be (from_s).
 func runSchedules(app core.App) {
 	recs, err := app.FindRecordsByFilter("devices", "scheduled != null && scheduled != ''", "", 0, 0)
 	if err != nil {

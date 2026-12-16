@@ -1,5 +1,5 @@
-# serwer HPTM: PocketBase budowany ze źródeł (wersja w go.mod) + liczenie tras i przebiegów + panel www.
-# kontekst budowania: korzeń repo (docker-compose.yml).
+# HPTM server: PocketBase built from source (version in go.mod) + routing and ride computing + web panel.
+# build context: the repo root (docker-compose.yml).
 FROM node:22-alpine AS panel
 WORKDIR /panel
 COPY panel/package.json panel/package-lock.json ./
@@ -16,11 +16,11 @@ ARG GIT_SHA=dev
 ARG BUILT_AT=
 RUN CGO_ENABLED=0 go build -tags timetzdata -trimpath -ldflags="-s -w -X main.version=${GIT_SHA} -X main.builtAt=${BUILT_AT}" -o /hptm .
 
-# program do wycinania mapy z buildu Protomaps (pmtiles extract)
+# tool for cutting the map out of the Protomaps build (pmtiles extract)
 FROM golang:1.27-alpine AS pmtiles
 RUN GOBIN=/out go install github.com/protomaps/go-pmtiles@v1.31.2
 
-# czcionki i ikony mapy (Protomaps basemaps-assets) - tylko to, czego używają nasze style
+# map fonts and icons (Protomaps basemaps-assets) - only what our styles use
 FROM alpine:3.25 AS assets
 RUN apk add --no-cache tar && wget -qO- https://github.com/protomaps/basemaps-assets/archive/refs/heads/main.tar.gz \
     | tar xz -C /tmp --wildcards 'basemaps-assets-main/fonts/Noto Sans Regular/*' \
@@ -30,8 +30,8 @@ RUN apk add --no-cache tar && wget -qO- https://github.com/protomaps/basemaps-as
 
 FROM alpine:3.25
 ENV TZ=Europe/Warsaw
-# serwer chodzi jako zwykły użytkownik. root jest tylko na start w entrypoincie (poprawia właściciela danych
-# z wolumenu, potem su-exec i do widzenia)
+# the server runs as a regular user. root is only there at start in the entrypoint (fixes the owner of the volume
+# data, then su-exec and bye)
 RUN apk add --no-cache su-exec tzdata \
  && addgroup -S -g 10001 hptm && adduser -S -D -H -u 10001 -G hptm hptm \
  && mkdir -p /pb/pb_data && chown hptm:hptm /pb/pb_data

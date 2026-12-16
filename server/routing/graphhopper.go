@@ -10,8 +10,8 @@ import (
 	"hptm/server/engine"
 )
 
-// GraphHopper - API z kluczem (GRAPHHOPPER_KEY). daje limity, klasy dróg, nazwy ulic, wysokość;
-// świateł nie zna - tam postoje biorą się ze skrętów.
+// GraphHopper - API with a key (GRAPHHOPPER_KEY). gives limits, road classes, street names, elevation;
+// doesn't know about lights - stops there come from turns.
 type GraphHopper struct {
 	URL string // https://graphhopper.com/api/1
 	Key string
@@ -78,7 +78,7 @@ func (g GraphHopper) Route(ctx context.Context, points []engine.Point) (engine.R
 		}
 	}
 
-	// krawędzie: dzielimy trasę w każdym miejscu, gdzie zmienia się którykolwiek szczegół
+	// edges: split the route at every place where any detail changes
 	cuts := map[int]bool{0: true, len(rt.Points) - 1: true}
 	for _, d := range p.Details {
 		for _, w := range d {

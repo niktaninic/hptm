@@ -14,7 +14,7 @@ import (
 	"hptm/server/routing"
 )
 
-// świeża baza z naszymi migracjami (pusty katalog → pocketbase sam się stawia)
+// a fresh db with our migrations (empty dir → pocketbase sets itself up)
 func newApp(t *testing.T) *tests.TestApp {
 	t.Helper()
 	app, err := tests.NewTestApp(t.TempDir())
@@ -70,7 +70,7 @@ func backdate(t *testing.T, app core.App, table, id string, days int) {
 	}
 }
 
-// bug 1: nocne sprzątanie wywalało nagrane jazdy razem ze starymi przebiegami
+// bug 1: the nightly cleanup binned recorded drives together with old rides
 func TestCleanupKeepsRecordings(t *testing.T) {
 	app := newApp(t)
 	defer app.Cleanup()
@@ -93,7 +93,7 @@ func TestCleanupKeepsRecordings(t *testing.T) {
 	}
 }
 
-// bug 3: cudzy telefon widział i kasował wszystko
+// bug 3: someone else's phone saw and deleted everything
 func TestDeviceIsolation(t *testing.T) {
 	cases := []struct {
 		name, who, method, url, body string
@@ -124,7 +124,7 @@ func TestDeviceIsolation(t *testing.T) {
 			record(t, app, "routes", map[string]any{"name": "admin-route", "points": pts})
 			rideB := record(t, app, "rides", map[string]any{"name": "other-trail", "owner": b.Id, "recorded": true, "data": `{"samples":{"t":[0]}}`})
 			rideCmd := record(t, app, "rides", map[string]any{"name": "assigned", "data": `{"samples":{"t":[0]}}`})
-			a.Set("ride", rideCmd.Id) // panel kazał kumplowi jechać „zlecony”
+			a.Set("ride", rideCmd.Id) // the panel told the mate to drive "assigned"
 			if err := app.Save(a); err != nil {
 				t.Fatal(err)
 			}
@@ -156,7 +156,7 @@ func TestDeviceIsolation(t *testing.T) {
 	}
 }
 
-// bug 4 i 5: ADMIN_NETS bez doklejanych sieci, X-Real-IP tylko od zaufanego proxy
+// bugs 4 and 5: ADMIN_NETS with nothing appended, X-Real-IP only from a trusted proxy
 func TestNetPolicy(t *testing.T) {
 	p := newNetPolicy("10.8.0.0/24", "10.8.0.1", "10.0.20.10")
 	req := func(peer, realIP string) *http.Request {

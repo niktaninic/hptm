@@ -15,11 +15,11 @@ import (
 	"github.com/pocketbase/pocketbase/tools/hook"
 )
 
-// warstwa www przed wszystkim: nagłówki cache, gzip i ochrona panelu PocketBase, gdy serwer jest dostępny z internetu.
+// web layer in front of everything: cache headers, gzip and protecting the PocketBase panel when the server faces the internet.
 
-// ---- kto jest kim: zaufane proxy i kto może do /_/ (panel pocketbase) ----
+// ---- who's who: trusted proxies and who may open /_/ (pocketbase panel) ----
 
-// parseNets - "10.0.0.0/8, 192.168.1.5" → sieci (pojedynczy adres = /32 albo /128)
+// parseNets - "10.0.0.0/8, 192.168.1.5" → networks (a single address = /32 or /128)
 func parseNets(list string) []*net.IPNet {
 	var out []*net.IPNet
 	for _, c := range strings.Split(list, ",") {
@@ -54,11 +54,11 @@ func inNets(ip net.IP, nets []*net.IPNet) bool {
 	return false
 }
 
-// netPolicy - kto może do /_/ i komu wierzymy w X-Real-IP. osobny typ, żeby dało się to normalnie przetestować.
+// netPolicy - who may open /_/ and whose X-Real-IP we believe. a separate type so it can be tested properly.
 type netPolicy struct {
-	admin   []*net.IPNet    // ADMIN_NETS: dokładnie to, co ustawisz. nic nie doklejamy po cichu
-	deny    map[string]bool // ADMIN_DENY: pojedyncze adresy z tych sieci, których nie wpuszczamy
-	proxies []*net.IPNet    // TRUSTED_PROXIES: tylko od nich bierzemy X-Real-IP / X-Forwarded-For
+	admin   []*net.IPNet    // ADMIN_NETS: exactly what you set. nothing gets quietly appended
+	deny    map[string]bool // ADMIN_DENY: single addresses from those networks that we keep out
+	proxies []*net.IPNet    // TRUSTED_PROXIES: the only ones we take X-Real-IP / X-Forwarded-For from
 }
 
 func newNetPolicy(adminNets, adminDeny, trustedProxies string) netPolicy {
@@ -71,9 +71,9 @@ func newNetPolicy(adminNets, adminDeny, trustedProxies string) netPolicy {
 	return p
 }
 
-// domyślnie: do /_/ tylko z localhosta i sieci prywatnych. proxy: localhost i sieci dockera (172.16/12), bo proxy
-// na tym samym hoście łączy się do kontenera z bramki dockera. proxy gdzie indziej → TRUSTED_PROXIES na jego adres.
-// proxy MUSI ustawiać X-Real-IP, inaczej wszyscy wyglądają jak ta bramka.
+// default: /_/ only from localhost and private networks. proxies: localhost and docker networks (172.16/12), because
+// a proxy on the same host connects to the container from the docker gateway. proxy elsewhere → TRUSTED_PROXIES to its address.
+// the proxy MUST set X-Real-IP, otherwise everyone looks like that gateway.
 var policy = newNetPolicy(
 	env("ADMIN_NETS", "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"),
 	os.Getenv("ADMIN_DENY"),
@@ -88,8 +88,8 @@ func peerIP(r *http.Request) net.IP {
 	return net.ParseIP(host)
 }
 
-// sanitize - nagłówki z adresem klienta zostają tylko od zaufanego proxy. od kogokolwiek innego wylatują,
-// zanim zobaczy je pocketbase (limit prób logowania) albo nasze /_/. inaczej każdy wpisze sobie 127.0.0.1.
+// sanitize - client address headers stay only from a trusted proxy. from anyone else they're dropped
+// before pocketbase (login rate limit) or our /_/ see them. otherwise anyone could claim 127.0.0.1.
 func (p netPolicy) sanitize(r *http.Request) {
 	if ip := peerIP(r); ip != nil && inNets(ip, p.proxies) {
 		return
@@ -99,7 +99,7 @@ func (p netPolicy) sanitize(r *http.Request) {
 	r.Header.Del("Forwarded")
 }
 
-// clientIP - adres klienta (po sanitize: X-Real-IP tylko od zaufanego proxy, inaczej adres połączenia)
+// clientIP - client address (after sanitize: X-Real-IP only from a trusted proxy, else the connection address)
 func (p netPolicy) clientIP(r *http.Request) string {
 	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
 		if peer := peerIP(r); peer != nil && inNets(peer, p.proxies) {
@@ -129,7 +129,7 @@ func compressible(r *http.Request, ct string) bool {
 		strings.Contains(ct, "svg"), strings.Contains(ct, "xml"), strings.Contains(ct, "wasm"):
 		return true
 	}
-	// glify mapy (.pbf) przychodzą jako octet-stream - kompresują się o połowę
+	// map glyphs (.pbf) come as octet-stream - they compress by half
 	return strings.HasPrefix(r.URL.Path, "/map/assets/") && strings.HasSuffix(r.URL.Path, ".pbf")
 }
 
@@ -153,7 +153,7 @@ func (w *gzWriter) decide(code int) {
 	h.Set("Content-Encoding", "gzip")
 	h.Add("Vary", "Accept-Encoding")
 	if et := h.Get("ETag"); strings.HasPrefix(et, `"`) {
-		h.Set("ETag", "W/"+et) // inne bajty niż oryginał
+		h.Set("ETag", "W/"+et) // different bytes than the original
 	}
 	w.gz = gzPool.Get().(*gzip.Writer)
 	w.gz.Reset(w.ResponseWriter)
@@ -200,9 +200,9 @@ func (w *gzWriter) close() {
 
 // ---- middleware ----
 
-// registerWeb - nagłówki adresu tylko od zaufanego proxy, /_/ tylko z ADMIN_NETS, cache przeglądarki, gzip.
+// registerWeb - client address headers only from a trusted proxy, /_/ only from ADMIN_NETS, browser cache, gzip.
 func registerWeb(se *core.ServeEvent) {
-	// najpierw ze wszystkich (przed limitem prób pocketbase, który czyta adres klienta z nagłówków)
+	// first of all (before pocketbase's rate limiter, which reads the client address from the headers)
 	se.Router.Bind(&hook.Handler[*core.RequestEvent]{
 		Id:       "hptmSanitizeClientIP",
 		Priority: apis.DefaultRateLimitMiddlewarePriority - 100,
@@ -215,17 +215,17 @@ func registerWeb(se *core.ServeEvent) {
 		r := e.Request
 		p := r.URL.Path
 
-		// panel admina pocketbase tylko z zaufanych sieci, nawet jak reszta wisi w internecie
+		// pocketbase admin panel only from trusted networks, even when the rest faces the internet
 		if (p == "/_" || strings.HasPrefix(p, "/_/")) && !policy.adminAllowed(r) {
 			return e.ForbiddenError(tr(e.Request, "panel pocketbase jest dostępny tylko z zaufanej sieci", "the pocketbase panel is only available from a trusted network"), nil)
 		}
 
 		h := e.Response.Header()
 		switch {
-		case strings.HasPrefix(p, "/assets/"): // pliki panelu z hashem w nazwie - nigdy się nie zmieniają
+		case strings.HasPrefix(p, "/assets/"): // panel files with a hash in the name - never change
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		case p == "/" || p == "/index.html" || p == "/manifest.webmanifest":
-			h.Set("Cache-Control", "no-cache") // zawsze sprawdź, czy nie ma nowej wersji panelu
+			h.Set("Cache-Control", "no-cache") // always check for a new panel version
 		}
 
 		if r.Method != http.MethodGet || r.Header.Get("Range") != "" || p == "/api/realtime" ||
@@ -239,7 +239,7 @@ func registerWeb(se *core.ServeEvent) {
 	})
 }
 
-// hardenSettings - ustawienia PocketBase pod internet: prawdziwy adres klienta zza bramy i limity zapytań.
+// hardenSettings - PocketBase settings for the internet: the real client address from behind the gateway and rate limits.
 func hardenSettings(app core.App) {
 	s := app.Settings()
 	changed := false
@@ -251,7 +251,7 @@ func hardenSettings(app core.App) {
 		s.RateLimits.Enabled = true
 		if len(s.RateLimits.Rules) == 0 {
 			s.RateLimits.Rules = []core.RateLimitRule{
-				{Label: "*:auth", MaxRequests: 5, Duration: 10}, // logowanie - spowalnia zgadywanie hasła
+				{Label: "*:auth", MaxRequests: 5, Duration: 10}, // login - slows down password guessing
 				{Label: "*:create", MaxRequests: 30, Duration: 5},
 				{Label: "/api/", MaxRequests: 600, Duration: 10},
 			}

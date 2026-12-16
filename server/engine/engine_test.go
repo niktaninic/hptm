@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// straight - trasa na północ przez length metrów, punkty co 50 m, jedna klasa drogi.
+// straight - a route heading north for length metres, points every 50 m, one road class.
 func straight(length float64, class string, limit int) Route {
 	start := Point{Lat: 54.0, Lon: 18.7}
 	var pp []Point
@@ -73,7 +73,7 @@ func TestMotorwayCrazy(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkPhysics(t, r, p)
-	// środek trasy: prędkość ok. 200-250 z wahaniami
+	// middle of the route: speed around 200-250 with wobble
 	s := r.Ride.Samples
 	avg := 0.0
 	mid := s.V[len(s.V)/3 : 2*len(s.V)/3]
@@ -124,11 +124,11 @@ func TestTurnSlowsDown(t *testing.T) {
 	p.YieldChance = 0
 	start := Point{Lat: 54.0, Lon: 18.7}
 	var pp []Point
-	for s := 0.0; s <= 1000; s += 25 { // na północ
+	for s := 0.0; s <= 1000; s += 25 { // north
 		pp = append(pp, offset(start, 0, s))
 	}
 	corner := len(pp) - 1
-	for s := 25.0; s <= 1000; s += 25 { // potem na wschód
+	for s := 25.0; s <= 1000; s += 25 { // then east
 		pp = append(pp, offset(start, s, 1000))
 	}
 	rt := Route{
@@ -229,7 +229,7 @@ func TestTrafficLevel(t *testing.T) {
 		}
 		return x
 	}
-	// 14.12.2026 to poniedziałek
+	// 14.12.2026 is a monday
 	if l := TrafficLevel(at("2026-12-14 07:40"), ClassCity); l < 0.75 {
 		t.Errorf("morning rush in town too light: %.2f", l)
 	}
@@ -259,7 +259,7 @@ func TestTrafficSlowsAndOvertakes(t *testing.T) {
 	if b.Summary.DurationS <= a.Summary.DurationS {
 		t.Errorf("not slower in rush hour: %v s vs %v s at night", b.Summary.DurationS, a.Summary.DurationS)
 	}
-	// w piątkowym szczycie tłok za duży na wyprzedzanie, ale we wtorek przed południem - tak
+	// in friday rush hour too busy to overtake, but on a tuesday before noon - yes
 	mid, _ := time.ParseInLocation("2006-01-02 15:04", "2026-12-15 11:00", warsaw)
 	d, _ := Simulate(rt, Options{Profile: p, Seed: 3, Departure: mid})
 	checkPhysics(t, d, p)
@@ -267,7 +267,7 @@ func TestTrafficSlowsAndOvertakes(t *testing.T) {
 		t.Error("didn't overtake once on 30 km of national road on a tuesday")
 	}
 	t.Logf("night %v s, tuesday %v s (overtakes %d, traffic %.2f), friday %v s (traffic %.2f)", a.Summary.DurationS, d.Summary.DurationS, d.Summary.Overtakes, d.Summary.Traffic, b.Summary.DurationS, b.Summary.Traffic)
-	// prawdziwy ruch (TomTom): połowa prędkości → dużo wolniej niż nocą
+	// real traffic (TomTom): half the speed → much slower than at night
 	c, _ := Simulate(rt, Options{Profile: p, Seed: 3, Departure: night, Live: []LiveFlow{{Index: len(rt.Points) / 2, Factor: 0.5}}})
 	if c.Summary.DurationS < a.Summary.DurationS*1.1 {
 		t.Errorf("TomTom jam didn't slow it down: %v vs %v", c.Summary.DurationS, a.Summary.DurationS)
@@ -287,7 +287,7 @@ func TestPlannedStop(t *testing.T) {
 	if d := b.Summary.DurationS - a.Summary.DurationS; d < 600 || d > 660 {
 		t.Errorf("a 10 min stop made the ride longer by %v s", d)
 	}
-	// telefon stoi w miejscu postoju (±20 m) przez ~10 min
+	// the phone stands at the stop place (±20 m) for ~10 min
 	still := 0
 	for i := range b.Ride.Samples.T {
 		if b.Ride.Samples.V[i] == 0 && Distance(Point{Lat: b.Ride.Samples.Lat[i], Lon: b.Ride.Samples.Lon[i]}, mid) < 20 {
@@ -306,7 +306,7 @@ func TestPlannedStop(t *testing.T) {
 	}
 }
 
-// światła z mapy: zielone wyłącza czerwone (nawet przy RedChance = 1), czerwone stoi tyle, ile ustawione
+// lights from the map: green turns off red (even with RedChance = 1), red stands as long as set
 func TestSignalRules(t *testing.T) {
 	p := profile(t, "normal")
 	p.RedChance = 1

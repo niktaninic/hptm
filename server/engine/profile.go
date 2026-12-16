@@ -2,48 +2,48 @@ package engine
 
 import "fmt"
 
-// range wartości (km/h albo sekundy).
+// range of values (km/h or seconds).
 type Range struct {
 	From float64 `json:"from"`
 	To   float64 `json:"to"`
 }
 
-// profile jazdy - jak kierowca jeździ. wartości w km/h, m/s², sekundach.
+// driving profile - how the driver drives. values in km/h, m/s², seconds.
 type Profile struct {
 	Name string `json:"name"`
-	// docelowa prędkość dla klasy jazdy (km/h); na każdym odcinku losowana z zakresu.
+	// target speed per drive class (km/h); drawn from the range for every stretch.
 	Classes map[string]Range `json:"classes"`
-	// czy trzymać się znaków: docelowa = min(zakres, limit × Tolerance).
+	// whether to follow signs: target = min(range, limit × Tolerance).
 	Limits    bool    `json:"limits"`
 	Tolerance float64 `json:"tolerance"`
-	// przyspieszanie (przy małej prędkości) i hamowanie, m/s².
+	// acceleration (at low speed) and braking, m/s².
 	Accel float64 `json:"accel"`
 	Brake float64 `json:"brake"`
-	// przyspieszenie boczne na zakrętach, m/s² - im więcej, tym szybciej bierze łuki.
+	// lateral acceleration in bends, m/s² - the more, the faster it takes curves.
 	Lateral float64 `json:"lateral"`
-	// prędkość maksymalna auta (km/h) - przy niej przyspieszenie spada do minimum.
+	// top speed of the car (km/h) - near it acceleration drops to the minimum.
 	CarVmax float64 `json:"car_vmax"`
-	// światła: szansa na czerwone i ile się stoi.
+	// lights: chance of a red and how long it stands.
 	RedChance float64 `json:"red_chance"`
 	RedStop   Range   `json:"red_stop"`
-	// skręty i skrzyżowania w mieście: szansa, że trzeba się zatrzymać (ustąpić), i ile.
+	// turns and junctions in town: chance of having to stop (give way), and for how long.
 	YieldChance float64 `json:"yield_chance"`
 	YieldStop   Range   `json:"yield_stop"`
-	// prędkość w skręcie i na rondzie (km/h).
+	// speed in a turn and on a roundabout (km/h).
 	Turn       Range `json:"turn"`
 	Roundabout Range `json:"roundabout"`
-	// wahania prędkości wokół docelowej (0.07 = ±7%).
+	// speed wobble around the target (0.07 = ±7%).
 	Variation float64 `json:"variation"`
-	// za wolniejszym autem: ile metrów się za nim jedzie, zanim wyprzedzi.
+	// behind a slower car: how many metres it follows before overtaking.
 	Follow Range `json:"follow"`
-	// wyprzedzanie: o ile szybciej niż zwykle (0.15 = +15%) i na jakim odcinku (m).
+	// overtaking: how much faster than usual (0.15 = +15%) and over what distance (m).
 	OvertakeBoost float64 `json:"overtake_boost"`
 	Overtake      Range   `json:"overtake"`
 }
 
 const DefaultProfile = "normal"
 
-// profiles gotowe do wyboru (spokojny, normalny, wariat).
+// ready profiles to pick (calm, normal, maniac).
 var Profiles = map[string]Profile{
 	"calm": {
 		Name: "calm",
@@ -89,7 +89,7 @@ var Profiles = map[string]Profile{
 	},
 }
 
-// ProfileByName - gotowy profil z ewentualnie nadpisanymi zakresami klas (suwaki).
+// ProfileByName - a ready profile with drive class ranges optionally overridden (sliders).
 func ProfileByName(name string, classes map[string]Range) (Profile, error) {
 	if name == "" {
 		name = DefaultProfile

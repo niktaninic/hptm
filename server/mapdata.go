@@ -23,26 +23,26 @@ import (
 	"hptm/server/tiles"
 )
 
-// mapa Polski na własnym serwerze: wycinek z dziennego buildu Protomaps (OpenStreetMap, ODbL),
-// jeden plik PMTiles, z którego serwer wycina zwykłe kafelki z/x/y (adres z wersją mapy → cache na rok
-// w przeglądarce i w apce). do tego styl (ciemny/jasny), czcionki i ikony - wszystko lokalnie.
+// map on your own server: a cut-out of the daily Protomaps build (OpenStreetMap, ODbL),
+// one PMTiles file the server serves as plain z/x/y tiles (url with the map version → a year of cache
+// in the browser and the app). plus the style (dark/light), fonts and icons - all local.
 const (
 	buildsListURL = "https://build-metadata.protomaps.dev/builds.json"
 	buildsBaseURL = "https://build.protomaps.com/"
 )
 
 type mapStore struct {
-	dir     string // dane: poland.pmtiles + version.json (wolumen, poza obrazem)
-	assets  string // czcionki i ikony (w obrazie)
-	styles  string // szablony stylów z panelu (pb_public/map)
-	pmtiles string // program pmtiles (go-pmtiles)
+	dir     string // data: map.pmtiles + version.json + config.json (volume, outside the image)
+	assets  string // fonts and icons (in the image)
+	styles  string // style templates from the panel (pb_public/map)
+	pmtiles string // the pmtiles program (go-pmtiles)
 	mu      sync.Mutex
 	running bool
 	lastErr string
 	cancel  context.CancelFunc // stops a running download (map switched off / another region picked)
 
 	rdMu    sync.Mutex
-	rd      *tiles.Reader // otwarty plik mapy (po aktualizacji otwierany od nowa)
+	rd      *tiles.Reader // open map file (reopened after an update)
 	rdBuild string
 }
 
@@ -66,10 +66,10 @@ func (v mapVersion) region() string {
 	return v.Region
 }
 
-// tag wersji w adresach kafelków: "20261214.pmtiles" → "20261214"
+// version tag in tile urls: "20261214.pmtiles" → "20261214"
 func (v mapVersion) tag() string { return strings.TrimSuffix(v.Build, ".pmtiles") }
 
-// reader - otwarty plik bieżącej wersji mapy (po aktualizacji stary zamykany z opóźnieniem, bo mogą trwać odczyty)
+// reader - open file of the current map version (the old one closes with a delay, reads may still be running)
 func (m *mapStore) reader() (*tiles.Reader, mapVersion, error) {
 	v, ok := m.version()
 	if !ok {
@@ -91,8 +91,8 @@ func (m *mapStore) reader() (*tiles.Reader, mapVersion, error) {
 	return rd, v, nil
 }
 
-// migrateLegacy - przenosi mapę pobraną przez starą wersję (pb_data/mapa/polska.pmtiles + wersja.json),
-// żeby po zmianie nazw nie ściągać całej Polski od nowa.
+// migrateLegacy - moves a map downloaded by an old version (pb_data/mapa/polska.pmtiles + wersja.json),
+// so renaming things doesn't mean downloading the whole country again.
 func (m *mapStore) migrateLegacy() {
 	// poland.pmtiles → map.pmtiles (since the map can be any country)
 	if _, err := os.Stat(m.file()); err != nil {
@@ -138,7 +138,7 @@ func (m *mapStore) version() (mapVersion, bool) {
 	return v, true
 }
 
-// update - pobiera najnowszy build, jeśli jest nowszy niż nasz. nowy plik podmieniany dopiero po udanym pobraniu.
+// update - downloads the newest build if it's newer than ours. the new file replaces the old one only after a full download.
 func (m *mapStore) update(ctx context.Context, force bool) error {
 	m.mu.Lock()
 	if m.running {
@@ -219,7 +219,7 @@ func (m *mapStore) updateNow(ctx context.Context, force bool) error {
 	return nil
 }
 
-// adres serwera z zapytania (za bramą: X-Forwarded-Proto)
+// server address from the request (behind a gateway: X-Forwarded-Proto)
 func requestBaseURL(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
@@ -229,8 +229,8 @@ func requestBaseURL(r *http.Request) string {
 }
 
 func (m *mapStore) register(se *core.ServeEvent) {
-	// kafelki wektorowe: wersja mapy w adresie, więc wolno je trzymać w cache „na zawsze”;
-	// w pliku są już spakowane gzipem - oddajemy je tak, jak leżą (prawie każdy klient przyjmuje gzip)
+	// vector tiles: map version in the url, so they may be cached "forever";
+	// they're gzipped in the file already - served as they are (nearly every client accepts gzip)
 	se.Router.GET("/map/tiles/{ver}/{z}/{x}/{y}", func(e *core.RequestEvent) error {
 		rd, v, err := m.reader()
 		if err != nil {
@@ -246,14 +246,14 @@ func (m *mapStore) register(se *core.ServeEvent) {
 		if e.Request.PathValue("ver") == v.tag() {
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
-			h.Set("Cache-Control", "public, max-age=300") // stary styl w kliencie - dostaje bieżącą mapę, krótko
+			h.Set("Cache-Control", "public, max-age=300") // old style in the client - gets the current map, briefly
 		}
 		b, err := rd.Tile(uint8(z), uint32(x), uint32(y))
 		if err != nil {
 			return e.InternalServerError("", err)
 		}
 		if b == nil {
-			return e.NoContent(http.StatusNoContent) // pusto (morze, za granicą) - MapLibre rysuje nic
+			return e.NoContent(http.StatusNoContent) // empty (sea, outside the area) - MapLibre draws nothing
 		}
 		h.Set("Content-Type", "application/vnd.mapbox-vector-tile")
 		h.Set("Vary", "Accept-Encoding")
@@ -271,7 +271,7 @@ func (m *mapStore) register(se *core.ServeEvent) {
 		return e.Blob(http.StatusOK, "application/vnd.mapbox-vector-tile", b)
 	})
 
-	// styl z adresem tego serwera i wersją mapy (te same pliki działają w dev, w panelu i w apce)
+	// style with this server's address and map version (same files work in dev, the panel and the app)
 	se.Router.GET("/map/style/{name}", func(e *core.RequestEvent) error {
 		name := strings.TrimSuffix(e.Request.PathValue("name"), ".json")
 		if name != "dark" && name != "light" {
@@ -310,7 +310,7 @@ func (m *mapStore) register(se *core.ServeEvent) {
 		return e.JSON(http.StatusOK, style)
 	})
 
-	// czcionki (glify) i ikony - niezmienne, długi cache
+	// fonts (glyphs) and icons - immutable, long cache
 	assets := http.StripPrefix("/map/assets/", http.FileServer(http.Dir(m.assets)))
 	se.Router.GET("/map/assets/{path...}", func(e *core.RequestEvent) error {
 		e.Response.Header().Set("Cache-Control", "public, max-age=2592000, stale-while-revalidate=31536000")

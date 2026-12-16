@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// relative0 nie przyjmuje thickness (TomTom daje 400), a po błędzie nie dzwonimy w kółko
+// relative0 doesn't take thickness (TomTom gives 400), and after an error we don't keep calling
 func TestTrafficTileBreaker(t *testing.T) {
 	calls, status := 0, http.StatusBadRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

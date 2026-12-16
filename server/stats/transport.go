@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// transport - http.RoundTripper, który liczy każde wywołanie (czas, status, bajty). do klientów HTTP serwera.
+// transport - an http.RoundTripper that counts every call (time, status, bytes). for the server's HTTP clients.
 type Transport struct{ Base http.RoundTripper }
 
 func (t Transport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -20,7 +20,7 @@ func (t Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		Out(req.URL, req.Method, 0, time.Since(start), 0, err)
 		return nil, err
 	}
-	// czas i bajty liczymy po przeczytaniu treści (inaczej duże odpowiedzi wyglądałyby na szybkie)
+	// time and bytes are counted after reading the body (otherwise big responses would look fast)
 	resp.Body = &countingBody{ReadCloser: resp.Body, done: func(n int64, readErr error) {
 		Out(req.URL, req.Method, resp.StatusCode, time.Since(start), n, readErr)
 	}}
@@ -52,7 +52,7 @@ func (b *countingBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
-// client - klient HTTP z liczeniem.
+// client - an HTTP client with counting.
 func Client(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: Transport{}}
 }

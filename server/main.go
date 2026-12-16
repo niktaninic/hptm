@@ -1,4 +1,4 @@
-// serwer HPTM: PocketBase (konta urządzeń, zapisane trasy, realtime) + liczenie tras i przebiegów jazdy.
+// HPTM server: PocketBase (device accounts, saved routes, realtime) + computing routes and rides.
 package main
 
 import (
@@ -61,15 +61,15 @@ func main() {
 		persistStats(se.App)
 		maps.register(se)
 		maps.migrateLegacy()
-		// pierwsze uruchomienie (albo brak pliku) - mapa pobiera się w tle
+		// first run (or no file) - the map downloads in the background
 		if _, ok := maps.version(); !ok && maps.config().Mode != "off" {
 			go maps.update(context.Background(), false)
 		}
-		// panel www - statyczne pliki z PUBLIC_DIR; PocketBase jako biblioteka nie ma flagi --publicDir
+		// web panel - static files from PUBLIC_DIR; PocketBase as a library has no --publicDir flag
 		if isDir(publicDir) {
 			se.Router.GET("/{path...}", apis.Static(os.DirFS(publicDir), true))
 		}
-		// zaplanowane starty - sprawdzane co 5 s
+		// scheduled starts - checked every 5 s
 		go func() {
 			t := time.NewTicker(5 * time.Second)
 			defer t.Stop()
@@ -86,7 +86,7 @@ func main() {
 		return se.Next()
 	})
 
-	// sprzątanie co noc (co i ile dni - access.go, nagrane jazdy zostają)
+	// nightly cleanup (what and how many days - access.go, recorded drives stay)
 	app.Cron().MustAdd("cleanup", "30 4 * * *", func() { cleanup(app) })
 
 	// fresh map once a week (sunday 3:15); downloads only when there's a newer build, nothing when switched off

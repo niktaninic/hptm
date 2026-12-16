@@ -8,7 +8,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 )
 
-// pbCache - pamięć podręczna tras i geokodowania w kolekcji „cache”.
+// pbCache - cache of routes and geocoding in the "cache" collection.
 type pbCache struct{ app core.App }
 
 func (c pbCache) Get(key string, maxAge time.Duration) ([]byte, bool) {

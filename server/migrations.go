@@ -5,9 +5,9 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 )
 
-// kolekcje HPTM. reguły: nil = tylko administrator (panel), urządzenia (konta w „devices”) widzą swoje.
-// migracja 1 tworzy pierwotne (polskie) kolekcje - jest już wykonana na produkcji, więc zostaje bez zmian
-// w działaniu; migracja 2 przemianowuje wszystko na angielski.
+// HPTM collections. rules: nil = admin only (panel), devices (accounts in "devices") see their own.
+// migration 1 creates the original (polish-named) collections - it already ran in production, so it stays
+// as is; migration 2 renames everything to english.
 func init() {
 	core.AppMigrations.Register(func(app core.App) error {
 		authed := types.Pointer("@request.auth.id != ''")
@@ -96,7 +96,7 @@ func init() {
 	}, "1_kolekcje.go")
 
 	core.AppMigrations.Register(func(app core.App) error {
-		// dane w starym formacie: pamięć i przebiegi liczą się od nowa, kody parowania i tak są jednorazowe
+		// data in the old format: cache and rides get recomputed, pairing codes are single-use anyway
 		for _, t := range []string{"pamiec", "przebiegi", "parowania"} {
 			if _, err := app.DB().NewQuery("DELETE FROM " + t).Execute(); err != nil {
 				return err
@@ -105,7 +105,7 @@ func init() {
 		renames := []struct {
 			from, to string
 			fields   map[string]string
-			indexes  [][3]string // nazwa, unikalny ("1"), kolumna
+			indexes  [][3]string // name, unique ("1"), column
 		}{
 			{"pamiec", "cache", map[string]string{"klucz": "key", "rodzaj": "kind", "dane": "data"},
 				[][3]string{{"idx_cache_key", "1", "key"}, {"idx_cache_updated", "", "updated"}}},
@@ -139,7 +139,7 @@ func init() {
 			}
 		}
 
-		// telefony: stare polecenie i pozycja są w starym formacie
+		// phones: the old command and position are in the old format
 		devs, err := app.FindAllRecords("devices")
 		if err != nil {
 			return err
@@ -154,7 +154,7 @@ func init() {
 			}
 		}
 
-		// zapisane trasy: punkty i ustawienia na nowe klucze
+		// saved routes: points and settings to the new keys
 		routes, err := app.FindAllRecords("routes")
 		if err != nil {
 			return err
@@ -198,7 +198,7 @@ func init() {
 		return nil
 	}, nil, "2_english.go")
 
-	// 3: zaplanowany start ({ride, at, rate}) - serwer sam wysyła „jedź” o tej godzinie
+	// 3: scheduled start ({ride, at, rate}) - the server sends "drive" at that time by itself
 	core.AppMigrations.Register(func(app core.App) error {
 		col, err := app.FindCollectionByNameOrId("devices")
 		if err != nil {
@@ -215,7 +215,7 @@ func init() {
 		return app.Save(col)
 	}, "3_scheduled.go")
 
-	// 4: dzienne liczniki usług zewnętrznych (panel deweloperski, limity TomTom)
+	// 4: daily counters of external services (dev panel, TomTom limits)
 	core.AppMigrations.Register(func(app core.App) error {
 		col := core.NewBaseCollection("stats")
 		col.Fields.Add(
@@ -234,7 +234,7 @@ func init() {
 		return app.Delete(col)
 	}, "4_stats.go")
 
-	// 5: wykres prędkości przebiegu, nagrane jazdy, własne profile prędkości
+	// 5: ride speed chart, recorded drives, custom speed profiles
 	core.AppMigrations.Register(func(app core.App) error {
 		rides, err := app.FindCollectionByNameOrId("rides")
 		if err != nil {
@@ -270,8 +270,8 @@ func init() {
 		return app.Save(rides)
 	}, "5_speed_recorded_presets.go")
 
-	// 6: właściciel tras, profili i przebiegów + telefony „moje” (trusted) i „cudze”.
-	// wszystko, co już jest, zostaje wspólne (owner pusty), a sparowane do tej pory telefony to „moje”.
+	// 6: owner of routes, profiles and rides + "my" (trusted) and "someone else's" phones.
+	// everything that's already there stays shared (empty owner), and phones paired so far are "mine".
 	core.AppMigrations.Register(func(app core.App) error {
 		for _, name := range ownedCollections {
 			col, err := app.FindCollectionByNameOrId(name)
@@ -282,7 +282,7 @@ func init() {
 			col.AddIndex("idx_"+name+"_owner", false, "owner", "")
 			col.ListRule, col.ViewRule = types.Pointer(deviceSees), types.Pointer(deviceSees)
 			if name == "rides" {
-				col.CreateRule, col.UpdateRule, col.DeleteRule = nil, nil, nil // tylko przez /api/hptm
+				col.CreateRule, col.UpdateRule, col.DeleteRule = nil, nil, nil // only through /api/hptm
 			} else {
 				col.CreateRule = types.Pointer(`@request.auth.collectionName = "devices"`)
 				col.UpdateRule, col.DeleteRule = types.Pointer(deviceSees), types.Pointer(deviceSees)

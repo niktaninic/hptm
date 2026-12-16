@@ -25,19 +25,19 @@ import (
 	"hptm/server/stats"
 )
 
-// testPoints - Warszawa → Piaseczno, do sprawdzania routerów.
+// testPoints - Warszawa → Piaseczno, for checking the routers.
 var testPoints = []engine.Point{{Lat: 52.2297, Lon: 21.0122}, {Lat: 52.0738, Lon: 21.0237}}
 
-// wersja z builda (deploy.sh → Dockerfile → -ldflags -X).
+// version from the build (deploy.sh → Dockerfile → -ldflags -X).
 var (
 	version = "dev"
 	builtAt = ""
 )
 
-// idRe - identyfikatory rekordów w ścieżkach zamieniamy na {id}, żeby liczniki szły po trasach, nie po rekordach.
+// idRe - record ids in paths become {id}, so counters go per route, not per record.
 var idRe = regexp.MustCompile(`/[a-z0-9]{15}(/|$)`)
 
-// countIncoming - licznik zapytań przychodzących (API i mapa; statyczne pliki panelu razem jako „panel”).
+// countIncoming - counter of incoming requests (API and map; static panel files together as "panel").
 func countIncoming(se *core.ServeEvent) {
 	se.Router.BindFunc(func(e *core.RequestEvent) error {
 		start := time.Now()
@@ -68,7 +68,7 @@ func countIncoming(se *core.ServeEvent) {
 				status = ae.Status
 			}
 		}
-		if route != "realtime" { // połączenie SSE trwa minutami - zaburzałoby czasy
+		if route != "realtime" { // an SSE connection lasts minutes - it would skew the timings
 			stats.In(route, status, time.Since(start), 0)
 		} else {
 			stats.In(route, status, 0, 0)
@@ -77,7 +77,7 @@ func countIncoming(se *core.ServeEvent) {
 	})
 }
 
-// persistStats - dzisiejsze liczniki usług do kolekcji „stats” (co minutę), po starcie wczytuje dzisiejsze.
+// persistStats - today's service counters into the "stats" collection (every minute), loads today's after a start.
 func persistStats(app core.App) {
 	day := time.Now().In(warsawLoc()).Format("2006-01-02")
 	if recs, err := app.FindRecordsByFilter("stats", "day = {:d}", "", 0, 0, dbx.Params{"d": day}); err == nil {
@@ -146,7 +146,7 @@ func fileSize(p string) int64 {
 	return st.Size()
 }
 
-// registerDev - panel deweloperski: GET /api/hptm/dev (wszystko naraz) i kilka akcji.
+// registerDev - dev panel: GET /api/hptm/dev (everything at once) and a few actions.
 func registerDev(se *core.ServeEvent, router *routing.Router, maps *mapStore, baseURL string) {
 	g := se.Router.Group("/api/hptm/dev")
 	g.Bind(apis.RequireSuperuserAuth())
@@ -169,7 +169,7 @@ func registerDev(se *core.ServeEvent, router *routing.Router, maps *mapStore, ba
 		var cache []kindCount
 		_ = app.DB().NewQuery("SELECT kind, COUNT(*) AS n FROM cache GROUP BY kind").All(&cache)
 
-		// historia dzienna usług (30 dni)
+		// daily service history (30 days)
 		type day struct {
 			Day     string                   `json:"day"`
 			Service map[string]stats.Counter `json:"services"`
@@ -192,13 +192,13 @@ func registerDev(se *core.ServeEvent, router *routing.Router, maps *mapStore, ba
 				}
 			}
 		}
-		// dzisiejsze z pamięci (świeższe niż zapis co minutę)
+		// today's from memory (fresher than the once-a-minute save)
 		if len(history) == 0 || history[len(history)-1].Day != snap.Day {
 			history = append(history, day{Day: snap.Day})
 		}
 		history[len(history)-1].Service = snap.OutToday
 
-		// ostatnie ostrzeżenia i błędy z logów PocketBase
+		// latest warnings and errors from the PocketBase logs
 		var logs []*core.Log
 		_ = app.LogQuery().AndWhere(dbx.NewExp("level >= 4")).OrderBy("created DESC").Limit(40).All(&logs)
 
@@ -246,7 +246,7 @@ func registerDev(se *core.ServeEvent, router *routing.Router, maps *mapStore, ba
 		})
 	})
 
-	// czyszczenie pamięci podręcznej jednego rodzaju (route, geocode, fuel) albo wszystkiego
+	// clearing one kind of cache (route, geocode, fuel) or all of it
 	g.POST("/cache/clear", func(e *core.RequestEvent) error {
 		var b struct {
 			Kind string `json:"kind"`
@@ -266,7 +266,7 @@ func registerDev(se *core.ServeEvent, router *routing.Router, maps *mapStore, ba
 		return e.JSON(http.StatusOK, map[string]any{"deleted": n})
 	})
 
-	// sprawdzenie usług: po jednym małym zapytaniu (TomTom: 1 z dziennego limitu)
+	// service check: one small request each (TomTom: 1 off the daily limit)
 	g.POST("/ping/{service}", func(e *core.RequestEvent) error {
 		ctx := e.Request.Context()
 		start := time.Now()
@@ -285,7 +285,7 @@ func registerDev(se *core.ServeEvent, router *routing.Router, maps *mapStore, ba
 			if router.TomTom.Key == "" {
 				return e.BadRequestError("no TOMTOM_KEY", nil)
 			}
-			_, err = router.TomTom.TrafficTile(ctx, 10, 571, 337, false) // warszawa
+			_, err = router.TomTom.TrafficTile(ctx, 10, 571, 337, false) // warsaw
 		case "overpass":
 			_, err = router.Overpass.FuelAlong(ctx, [][2]float64{{52.2297, 21.0122}, {52.24, 21.02}})
 		default:

@@ -1,7 +1,7 @@
-// package tiles - czytanie pojedynczych kafelków z pliku PMTiles v3 po stronie serwera.
+// package tiles - reading single tiles from a PMTiles v3 file on the server side.
 //
-// przeglądarka i apka dostają zwykłe kafelki /map/tiles/{wersja}/{z}/{x}/{y}.mvt zamiast zapytań Range
-// do pliku 4,6 GB: jedno zapytanie na kafelek (bez pobierania katalogów) i długi cache, bo adres zawiera wersję mapy.
+// the browser and the app get plain /map/tiles/{version}/{z}/{x}/{y}.mvt tiles instead of Range requests
+// into a multi-GB file: one request per tile (no fetching directories) and a long cache, since the url contains the map version.
 // specyfikacja: https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md
 package tiles
 
@@ -17,7 +17,7 @@ import (
 	"sync"
 )
 
-// kompresja (nagłówek PMTiles).
+// compression (PMTiles header).
 const (
 	CompressionUnknown = 0
 	CompressionNone    = 1
@@ -26,7 +26,7 @@ const (
 
 const headerLen = 127
 
-// header - potrzebna część nagłówka PMTiles v3.
+// header - the part of the PMTiles v3 header we need.
 type Header struct {
 	RootOffset, RootLength uint64
 	LeafOffset, LeafLength uint64
@@ -46,20 +46,20 @@ type entry struct {
 	run    uint32
 }
 
-// reader - otwarty plik PMTiles. bezpieczny dla wielu wątków (ReadAt).
+// reader - an open PMTiles file. safe for many goroutines (ReadAt).
 type Reader struct {
 	f      *os.File
 	Header Header
 
 	mu    sync.Mutex
 	root  []entry
-	leafs map[uint64][]entry // katalogi liści po offsecie · ograniczone do maxLeafs
+	leafs map[uint64][]entry // leaf directories by offset · capped at maxLeafs
 	order []uint64
 }
 
-const maxLeafs = 512 // ~ kilka MB pamięci - Polska ma rzędu kilkuset liści
+const maxLeafs = 512 // ~ a few MB of memory - a country has a few hundred leaves
 
-// open - otwiera plik i wczytuje nagłówek oraz katalog główny.
+// open - opens the file and reads the header and the root directory.
 func Open(path string) (*Reader, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -79,7 +79,7 @@ func Open(path string) (*Reader, error) {
 	return r, nil
 }
 
-// close - zamyka plik.
+// close - closes the file.
 func (r *Reader) Close() error { return r.f.Close() }
 
 func (r *Reader) readHeader() error {
@@ -172,7 +172,7 @@ func parseDir(b []byte) ([]entry, error) {
 	return es, nil
 }
 
-// find - wpis z największym id ≤ szukanego (albo nil).
+// find - the entry with the largest id ≤ the one we're looking for (or nil).
 func find(es []entry, id uint64) *entry {
 	i := sort.Search(len(es), func(i int) bool { return es[i].id > id }) - 1
 	if i < 0 {
@@ -203,7 +203,7 @@ func (r *Reader) leaf(off, length uint64) ([]entry, error) {
 	return es, nil
 }
 
-// tile - surowe bajty kafelka (skompresowane jak w pliku, patrz Header.TileCompression); nil gdy brak kafelka.
+// tile - raw tile bytes (compressed like in the file, see Header.TileCompression); nil when there's no tile.
 func (r *Reader) Tile(z uint8, x, y uint32) ([]byte, error) {
 	if z < r.Header.MinZoom || z > r.Header.MaxZoom || z > 31 || x >= 1<<z || y >= 1<<z {
 		return nil, nil
@@ -237,7 +237,7 @@ func (r *Reader) Tile(z uint8, x, y uint32) ([]byte, error) {
 	return nil, errors.New("directory too deep")
 }
 
-// ZxyToID - numer kafelka w PMTiles: wszystkie kafelki niższych poziomów + pozycja na krzywej Hilberta.
+// ZxyToID - tile number in PMTiles: all tiles of lower zooms + the position on the Hilbert curve.
 func ZxyToID(z uint8, x, y uint32) uint64 {
 	if z == 0 {
 		return 0
@@ -252,7 +252,7 @@ func ZxyToID(z uint8, x, y uint32) uint64 {
 			ry = 1
 		}
 		acc += uint64(s) * uint64(s) * uint64((3*rx)^ry)
-		// obrót ćwiartki
+		// rotate the quadrant
 		if ry == 0 {
 			if rx == 1 {
 				x = s - 1 - x

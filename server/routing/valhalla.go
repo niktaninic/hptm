@@ -10,13 +10,13 @@ import (
 	"hptm/server/engine"
 )
 
-// Valhalla - publiczna instancja FOSSGIS (bez klucza). trasa z /route, cechy dróg (limity, klasy,
-// światła, skrzyżowania) z /trace_attributes na tej samej linii.
+// Valhalla - the public FOSSGIS instance (no key). route from /route, road features (limits, classes,
+// lights, junctions) from /trace_attributes on the same line.
 type Valhalla struct {
 	URL string // np. https://valhalla1.openstreetmap.de
 }
 
-const maxTracePoints = 8000 // trace_attributes dzielimy na kawałki, żeby nie przekroczyć limitów serwera
+const maxTracePoints = 8000 // trace_attributes is split into chunks so we don't hit server limits
 
 type vRoute struct {
 	Trip struct {
@@ -33,7 +33,7 @@ type vRoute struct {
 type vTrace struct {
 	Shape string `json:"shape"`
 	Edges []struct {
-		SpeedLimit json.RawMessage `json:"speed_limit"` // liczba, null albo "unlimited"
+		SpeedLimit json.RawMessage `json:"speed_limit"` // a number, null or "unlimited"
 		RoadClass  string          `json:"road_class"`
 		Names      []string        `json:"names"`
 		Begin      int             `json:"begin_shape_index"`
@@ -67,7 +67,7 @@ func (v Valhalla) Route(ctx context.Context, points []engine.Point) (engine.Rout
 	}
 
 	rt := engine.Route{Source: "valhalla"}
-	var legSpans [][2]int // [od, do] punktów każdego odcinka między punktami trasy
+	var legSpans [][2]int // [from, to] points of every leg between route points
 	for k, leg := range r.Trip.Legs {
 		pp := decodePolyline(leg.Shape, 6)
 		off := 0
@@ -89,8 +89,8 @@ func (v Valhalla) Route(ctx context.Context, points []engine.Point) (engine.Rout
 		return engine.Route{}, errors.New("valhalla: route too short")
 	}
 
-	// cechy dróg osobno dla każdego odcinka (zawracanie w punkcie pośrednim psuje dopasowanie),
-	// długie odcinki kawałkami zachodzącymi na siebie jednym punktem
+	// road features per leg (a u-turn at a via point breaks matching),
+	// long legs in chunks overlapping by one point
 	for _, sp := range legSpans {
 		for start := sp[0]; start < sp[1]; start += maxTracePoints - 1 {
 			end := min(sp[1], start+maxTracePoints-1)
@@ -112,11 +112,11 @@ func limitFromJSON(r json.RawMessage) int {
 	if json.Unmarshal(r, &n) == nil {
 		return n
 	}
-	return 0 // null, "unlimited" (autostrady w Niemczech) - profil decyduje
+	return 0 // null, "unlimited" (german autobahns) - the profile decides
 }
 
-// attributes - krawędzie dla kawałka linii; indeksy przesunięte o off. najpierw dokładne edge_walk,
-// a jak się nie uda - dopasowanie do mapy (walk_or_snap) i przeniesienie indeksów na naszą linię.
+// attributes - edges for a chunk of the line; indexes shifted by off. exact edge_walk first,
+// and if that fails - map matching (walk_or_snap) and carrying the indexes over to our line.
 func (v Valhalla) attributes(ctx context.Context, pp []engine.Point, off int) ([]engine.Edge, error) {
 	var t vTrace
 	var err error
@@ -140,13 +140,13 @@ func (v Valhalla) attributes(ctx context.Context, pp []engine.Point, off int) ([
 	if err != nil {
 		return nil, fmt.Errorf("valhalla trace_attributes: %w", err)
 	}
-	// indeks w kształcie zwróconym przez Valhallę → indeks w naszej linii
+	// index in the shape Valhalla returned → index in our line
 	mapIdx := func(i int) int { return i }
 	if shape := decodePolyline(t.Shape, 6); t.Shape != "" && len(shape) != len(pp) {
 		lookup := make([]int, len(shape))
 		j := 0
 		for i, q := range shape {
-			// najbliższy punkt naszej linii, idąc tylko do przodu (okno 200 punktów)
+			// nearest point of our line, only moving forward (a 200-point window)
 			best, bj := math.Inf(1), j
 			for k := j; k < len(pp) && k < j+200; k++ {
 				if d := engine.Distance(q, pp[k]); d < best {

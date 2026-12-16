@@ -1,12 +1,12 @@
 import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 
-// panel jest serwowany przez sam serwer HPTM (pb_public), więc API jest pod tym samym adresem.
-// w dev: /api i /map idą na serwer z PB_DEV_URL (domyślnie lokalny na 8090)
+// the panel is served by the HPTM server itself (pb_public), so the API is on the same address.
+// in dev: /api and /map go to the server at PB_DEV_URL (local on 8090 by default)
 export default defineConfig({
   plugins: [react()],
-  worker: { format: "es" }, // worker MapLibre to moduł ES
-  // MapLibre i React osobno: zmiana w panelu nie unieważnia w cache przeglądarki ~1 MB biblioteki mapy
+  worker: { format: "es" }, // the MapLibre worker is an ES module
+  // MapLibre and React separately: a panel change doesn't invalidate ~1 MB of map library in the browser cache
   build: {
     rollupOptions: {
       output: { manualChunks: (id) => (id.includes("maplibre-gl") ? "maplibre" : id.includes("node_modules/react") ? "react" : undefined) },

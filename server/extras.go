@@ -20,7 +20,7 @@ import (
 	"hptm/server/stats"
 )
 
-// speedProfile - wykres do panelu: [km, km/h, limit] co kawałek (max ~600 punktów, limit 0 = nie wiadomo).
+// speedProfile - chart for the panel: [km, km/h, limit] every bit (max ~600 points, limit 0 = unknown).
 func speedProfile(r engine.Ride) [][3]float64 {
 	s := r.Samples
 	n := len(s.T)
@@ -49,9 +49,9 @@ func speedProfile(r engine.Ride) [][3]float64 {
 	return out
 }
 
-// recordedSamples - to, co apka nagrała prawdziwym GPS-em (kolumny jak w przebiegu).
+// recordedSamples - what the app recorded with real GPS (columns like in a ride).
 type recordedRide struct {
-	// ID - nadaje telefon (15 znaków a-z0-9), żeby ponowiona wysyłka po zerwanym połączeniu nie robiła duplikatu
+	// ID - picked by the phone (15 chars a-z0-9), so a retried upload after a dropped connection doesn't duplicate
 	ID      string         `json:"id"`
 	Name    string         `json:"name"`
 	Samples engine.Samples `json:"samples"`
@@ -60,7 +60,7 @@ type recordedRide struct {
 func registerExtras(se *core.ServeEvent) {
 	g := se.Router.Group("/api/hptm")
 
-	// nagrana jazda z telefonu → zwykły przebieg, który da się potem odtworzyć na dowolnym telefonie
+	// a drive recorded by a phone → a regular ride that can later be played back on any phone
 	g.POST("/rides/recorded", func(e *core.RequestEvent) error {
 		var in recordedRide
 		if err := e.BindBody(&in); err != nil {
@@ -89,7 +89,7 @@ func registerExtras(se *core.ServeEvent) {
 		if !validID(id) {
 			id = security.RandomStringWithAlphabet(15, "abcdefghijklmnopqrstuvwxyz0123456789")
 		} else if old, err := e.App.FindRecordById("rides", id); err == nil {
-			// to samo nagranie drugi raz (telefon nie dostał odpowiedzi) - oddajemy to, co już jest
+			// same recording a second time (the phone didn't get the response) - hand back what's already there
 			if !canSeeRide(e, old) {
 				return e.BadRequestError(tr(e.Request, "zajęte id nagrania", "recording id already taken"), nil)
 			}
@@ -99,7 +99,7 @@ func registerExtras(se *core.ServeEvent) {
 		}
 		ride := engine.Ride{Version: 1, ID: id, Name: name, Samples: s}
 
-		// podsumowanie i linia do mapy
+		// summary and the line for the map
 		dist, vmax, stops, still := 0.0, 0.0, 0, 0.0
 		line := [][2]float64{{s.Lat[0], s.Lon[0]}}
 		every := max(1, n/1500)
@@ -109,7 +109,7 @@ func registerExtras(se *core.ServeEvent) {
 			if s.V[i] < 0.5 {
 				still += s.T[i] - s.T[i-1]
 				if still >= 3 && still-(s.T[i]-s.T[i-1]) < 3 {
-					stops++ // postój liczony raz, jak stoi dłużej niż 3 s
+					stops++ // a stop counts once, when it stands still longer than 3 s
 				}
 			} else {
 				still = 0
@@ -165,13 +165,13 @@ func warsaw() *time.Location {
 	return time.Local
 }
 
-// ---- powiadomienia: dojechał / stanął / błąd ----
+// ---- notifications: arrived / stopped / error ----
 
-// NTFY_URL - np. https://ntfy.sh/twoj-tajny-temat (albo własny ntfy). puste = nic nie wysyłamy.
+// NTFY_URL - e.g. https://ntfy.sh/your-secret-topic (or your own ntfy). empty = nothing gets sent.
 var ntfyURL = strings.TrimSpace(os.Getenv("NTFY_URL"))
 
-// watchDevices - zmiana stanu telefonu z jazdy na koniec/stop/błąd → powiadomienie (ntfy).
-// panel w przeglądarce robi swoje powiadomienia sam z realtime, to jest na telefon, jak panel zamknięty.
+// watchDevices - a phone going from driving to arrived/stopped/error → notification (ntfy).
+// the panel in a browser does its own notifications from realtime, this one's for the phone when the panel is closed.
 func watchDevices(app core.App) {
 	if ntfyURL == "" {
 		return

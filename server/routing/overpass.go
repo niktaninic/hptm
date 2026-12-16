@@ -15,13 +15,13 @@ import (
 	"hptm/server/engine"
 )
 
-// Overpass - stacje paliw z OpenStreetMap wzdłuż trasy. wysyłamy tylko linię trasy.
+// Overpass - fuel stations from OpenStreetMap along the route. we only send the route line.
 type Overpass struct {
-	// URLs - serwery po kolei (publiczne bywają przeciążone: 502/504/429 → następna próba / następny serwer)
+	// URLs - servers in order (public ones get overloaded: 502/504/429 → retry / next server)
 	URLs []string
 }
 
-// station - stacja przy trasie; km = gdzie mniej więcej na trasie (od startu), Off = ile metrów od linii.
+// station - a station along the route; km = roughly where on the route (from the start), Off = metres from the line.
 type Station struct {
 	Name  string  `json:"name"`
 	Brand string  `json:"brand,omitempty"`
@@ -32,16 +32,16 @@ type Station struct {
 }
 
 const (
-	fuelRadius   = 250 // m od trasy
-	fuelMaxVerts = 180 // tyle punktów linii idzie w zapytaniu (dłuższe trasy - rzadziej)
+	fuelRadius   = 250 // m from the route
+	fuelMaxVerts = 180 // this many line points go into the query (longer routes - sparser)
 )
 
-// FuelAlong - stacje paliw najwyżej fuelRadius od linii [[lat, lon], ...], posortowane wzdłuż trasy.
+// FuelAlong - fuel stations at most fuelRadius from the line [[lat, lon], ...], sorted along the route.
 func (o *Overpass) FuelAlong(ctx context.Context, line [][2]float64) ([]Station, error) {
 	if len(line) < 2 {
 		return nil, nil
 	}
-	// rzadsza linia do zapytania (ale okrąg 250 m wokół co ~kilku km by nie wystarczył - dlatego „around” po linii)
+	// a sparser line for the query (a 250 m circle every few km wouldn't do - hence "around" along the line)
 	k := max(1, (len(line)+fuelMaxVerts-1)/fuelMaxVerts)
 	var coords []string
 	for i := 0; i < len(line); i += k {
@@ -58,8 +58,8 @@ func (o *Overpass) FuelAlong(ctx context.Context, line [][2]float64) ([]Station,
 	return stationsAlong(line, els), nil
 }
 
-// run - to samo zapytanie do wszystkich serwerów naraz, wygrywa pierwsza dobra odpowiedź (publiczne serwery
-// miewają kolejkę na minutę albo leżą). każdy serwer z jedną powtórką przy przeciążeniu.
+// run - the same query to all servers at once, the first good answer wins (public servers
+// sometimes queue for a minute or are down). each server with one retry when overloaded.
 func (o *Overpass) run(ctx context.Context, q string) ([]element, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -110,7 +110,7 @@ type element struct {
 	Tags     map[string]string
 }
 
-// query - jedno zapytanie; retry = warto spróbować jeszcze raz (przeciążenie).
+// query - one request; retry = worth another try (overloaded).
 func (o *Overpass) query(ctx context.Context, u, q string) ([]element, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(url.Values{"data": {q}}.Encode()))
 	if err != nil {
@@ -136,13 +136,13 @@ func (o *Overpass) query(ctx context.Context, u, q string) ([]element, bool, err
 	}
 	var r struct{ Elements []element }
 	if err := json.Unmarshal(body, &r); err != nil {
-		// zamiast JSON-a strona błędu (np. przekroczony czas) - inny serwer
+		// an error page instead of JSON (e.g. timeout) - another server
 		return nil, false, fmt.Errorf("%s: bad response", req.URL.Host)
 	}
 	return r.Elements, false, nil
 }
 
-// alongLine - metry od startu w każdym punkcie linii.
+// alongLine - metres from the start at every line point.
 func alongLine(line [][2]float64) []float64 {
 	cum := make([]float64, len(line))
 	for i := 1; i < len(line); i++ {
@@ -151,7 +151,7 @@ func alongLine(line [][2]float64) []float64 {
 	return cum
 }
 
-// project - rzut punktu na najbliższy odcinek linii (płasko, lokalnie - na kilometry wystarczy): km od startu i odległość w m.
+// project - a point projected onto the nearest line segment (flat, local - fine for kilometres): km from start and distance in m.
 func project(line [][2]float64, cum []float64, lat, lon float64) (km, off float64) {
 	bestKm, bestD := 0.0, 1e18
 	for i := 0; i+1 < len(line); i++ {
@@ -159,7 +159,7 @@ func project(line [][2]float64, cum []float64, lat, lon float64) (km, off float6
 		kx := math.Cos(a[0] * math.Pi / 180)
 		bx, by := (b[1]-a[1])*kx, b[0]-a[0]
 		px, py := (lon-a[1])*kx, lat-a[0]
-		// szybkie odrzucenie odcinków dalej niż ~2 km
+		// quickly drop segments further than ~2 km
 		if math.Abs(py) > 0.02 && math.Abs(py-by) > 0.02 && (py > 0) == (py-by > 0) {
 			continue
 		}
@@ -189,7 +189,7 @@ func stationsAlong(line [][2]float64, elems []element) []Station {
 		}
 		bestKm, bestD := project(line, cum, lat, lon)
 		if bestD > 2*fuelRadius {
-			continue // zapytanie szło po rzadszej linii - tu odsiewamy to, co naprawdę daleko
+			continue // the query used a sparser line - here we filter out what's really far
 		}
 		name := e.Tags["name"]
 		brand := e.Tags["brand"]
@@ -199,7 +199,7 @@ func stationsAlong(line [][2]float64, elems []element) []Station {
 		if name == "" {
 			name = "stacja paliw"
 		}
-		// ta sama stacja bywa w OSM i punktem, i obrysem - ta sama nazwa bliżej niż 150 m = jedna
+		// the same station is often both a point and an outline in OSM - same name closer than 150 m = one
 		dup := false
 		for _, x := range out {
 			if x.Name == name && engine.Distance(engine.Point{Lat: x.Lat, Lon: x.Lon}, engine.Point{Lat: lat, Lon: lon}) < 150 {

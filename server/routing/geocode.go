@@ -11,18 +11,18 @@ import (
 	"time"
 )
 
-// place z wyszukiwarki.
+// place from the search.
 type Place struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description,omitempty"`
 	Lat         float64 `json:"lat"`
 	Lon         float64 `json:"lon"`
-	// postój w tym punkcie (sekundy) i jego rodzaj (fuel, break, ...) - z edytora jazdy.
+	// a stop at this point (seconds) and its kind (fuel, break, ...) - from the ride editor.
 	StopS float64 `json:"stop_s,omitempty"`
 	Kind  string  `json:"kind,omitempty"`
 }
 
-// Nominatim - OSM, max 1 zapytanie na sekundę (pilnujemy tu), wyniki i tak idą przez pamięć podręczną.
+// Nominatim - OSM, max 1 request per second (enforced here), results go through the cache anyway.
 type Nominatim struct {
 	URL string // https://nominatim.openstreetmap.org
 
@@ -32,7 +32,7 @@ type Nominatim struct {
 
 var coordsRe = regexp.MustCompile(`^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$`)
 
-// FromCoordinates - „52.23, 21.01” wpisane zamiast nazwy.
+// FromCoordinates - "52.23, 21.01" typed instead of a name.
 func FromCoordinates(q string) (Place, bool) {
 	m := coordsRe.FindStringSubmatch(q)
 	if m == nil {
@@ -83,7 +83,7 @@ func (n *Nominatim) Search(ctx context.Context, q string) ([]Place, error) {
 	return out, nil
 }
 
-// reverse - nazwa miejsca dla punktu kliknięta na mapie (ulica i miejscowość).
+// reverse - the place name for a point clicked on the map (street and town).
 func (n *Nominatim) Reverse(ctx context.Context, lat, lon float64) (Place, error) {
 	n.mu.Lock()
 	if d := time.Until(n.last.Add(1100 * time.Millisecond)); d > 0 {

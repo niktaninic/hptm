@@ -20,14 +20,14 @@ func TestZxyToID(t *testing.T) {
 		{0, 0, 0, 0},
 		{1, 0, 0, 1}, {1, 0, 1, 2}, {1, 1, 1, 3}, {1, 1, 0, 4},
 		{2, 0, 0, 5},
-		{3, 7, 0, 84}, // ostatni kafelek z3 = 21+63 = 84 (krzywa Hilberta kończy się w prawym górnym rogu)
+		{3, 7, 0, 84}, // last z3 tile = 21+63 = 84 (the Hilbert curve ends in the top right corner)
 	}
 	for _, c := range cases {
 		if got := ZxyToID(c.z, c.x, c.y); got != c.id {
 			t.Errorf("ZxyToID(%d,%d,%d) = %d, want %d", c.z, c.x, c.y, got, c.id)
 		}
 	}
-	// różne kafelki na tym samym poziomie → różne numery
+	// different tiles on the same zoom → different numbers
 	seen := map[uint64]bool{}
 	for x := uint32(0); x < 16; x++ {
 		for y := uint32(0); y < 16; y++ {
@@ -40,7 +40,7 @@ func TestZxyToID(t *testing.T) {
 	}
 }
 
-// TestAgainstCLI - porównanie z programem pmtiles na prawdziwym wycinku (PMTILES_TEST_FILE + PMTILES_BIN).
+// TestAgainstCLI - compare with the pmtiles program on a real extract (PMTILES_TEST_FILE + PMTILES_BIN).
 func TestAgainstCLI(t *testing.T) {
 	file, bin := os.Getenv("PMTILES_TEST_FILE"), os.Getenv("PMTILES_BIN")
 	if file == "" || bin == "" {
@@ -53,7 +53,7 @@ func TestAgainstCLI(t *testing.T) {
 	defer r.Close()
 	t.Logf("header: %+v", r.Header)
 	checked := 0
-	// centrum wycinka na kolejnych poziomach
+	// extract centre at successive zooms
 	for z := r.Header.MinZoom; z <= r.Header.MaxZoom; z++ {
 		n := float64(uint32(1) << z)
 		cx := uint32((18.64 + 180) / 360 * n)

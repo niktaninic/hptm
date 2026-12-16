@@ -1,6 +1,6 @@
-// package stats - liczniki dla panelu deweloperskiego: wywołania zewnętrznych API (TomTom, Nominatim, Valhalla...),
-// trafienia w pamięć podręczną i zapytania przychodzące. W pamięci od startu + dzienne sumy (zapisywane przez main).
-// nigdy nie zapisujemy query stringów - tam bywają klucze API.
+// package stats - counters for the dev panel: external API calls (TomTom, Nominatim, Valhalla...),
+// cache hits and incoming requests. in memory since start + daily totals (saved by main).
+// query strings are never stored - API keys live there.
 package stats
 
 import (
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// call - jedno wywołanie (do listy ostatnich).
+// call - one call (for the recent list).
 type Call struct {
 	Time    time.Time `json:"time"`
 	Service string    `json:"service"`
@@ -23,7 +23,7 @@ type Call struct {
 	Err     string    `json:"err,omitempty"`
 }
 
-// counter - sumy dla jednej usługi albo ścieżki.
+// counter - totals for one service or path.
 type Counter struct {
 	Requests int64     `json:"requests"`
 	Errors   int64     `json:"errors"`
@@ -52,10 +52,10 @@ const recentMax = 300
 type recorder struct {
 	mu       sync.Mutex
 	started  time.Time
-	out      map[string]*Counter // usługi zewnętrzne, od startu
-	in       map[string]*Counter // zapytania do nas, od startu
+	out      map[string]*Counter // external services, since start
+	in       map[string]*Counter // requests to us, since start
 	day      string
-	outToday map[string]*Counter // dzisiejsze (do limitów i historii)
+	outToday map[string]*Counter // today's (for limits and history)
 	recent   []Call
 }
 
@@ -86,7 +86,7 @@ func get(m map[string]*Counter, k string) *Counter {
 	return c
 }
 
-// service - nazwa usługi po adresie (i ścieżce: kafelki TomTom liczą się osobno - osobny limit).
+// service - service name from the url (and path: TomTom tiles count separately - separate limit).
 func Service(u *url.URL) string {
 	h := u.Hostname()
 	switch {
@@ -109,7 +109,7 @@ func Service(u *url.URL) string {
 	return h
 }
 
-// out - wywołanie zewnętrznego API. status 0 = błąd sieci.
+// out - an external API call. status 0 = network error.
 func Out(u *url.URL, method string, status int, d time.Duration, bytes int64, err error) {
 	now := time.Now()
 	svc := Service(u)
@@ -130,7 +130,7 @@ func Out(u *url.URL, method string, status int, d time.Duration, bytes int64, er
 	}
 }
 
-// cached - odpowiedź z pamięci zamiast wywołania usługi.
+// cached - a response from cache instead of calling the service.
 func Cached(service string) {
 	now := time.Now()
 	r.mu.Lock()
@@ -140,7 +140,7 @@ func Cached(service string) {
 	get(r.outToday, service).Cached++
 }
 
-// in - zapytanie do naszego serwera (wzorzec ścieżki, np. "POST /api/hptm/rides").
+// in - a request to our server (path pattern, e.g. "POST /api/hptm/rides").
 func In(route string, status int, d time.Duration, bytes int64) {
 	now := time.Now()
 	r.mu.Lock()
@@ -148,7 +148,7 @@ func In(route string, status int, d time.Duration, bytes int64) {
 	get(r.in, route).add(d.Milliseconds(), bytes, status >= 500, "", now)
 }
 
-// snapshot - kopia wszystkiego dla panelu.
+// snapshot - a copy of everything for the panel.
 type Snapshot struct {
 	Started  time.Time          `json:"started"`
 	Day      string             `json:"day"`
@@ -179,13 +179,13 @@ func Get() Snapshot {
 	}
 	sort.Slice(s.In, func(a, b int) bool { return s.In[a].Requests > s.In[b].Requests })
 	s.Recent = make([]Call, len(r.recent))
-	for i, c := range r.recent { // najnowsze pierwsze
+	for i, c := range r.recent { // newest first
 		s.Recent[len(r.recent)-1-i] = c
 	}
 	return s
 }
 
-// today - dzisiejsze sumy usług (do zapisu w bazie).
+// today - today's service totals (to save in the db).
 func Today() (string, map[string]Counter) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -197,7 +197,7 @@ func Today() (string, map[string]Counter) {
 	return r.day, m
 }
 
-// restore - dzisiejsze sumy z bazy po restarcie (żeby limit dzienny TomTom liczył się dalej).
+// restore - today's totals from the db after a restart (so the TomTom daily limit keeps counting).
 func Restore(day string, m map[string]Counter) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -211,7 +211,7 @@ func Restore(day string, m map[string]Counter) {
 	}
 }
 
-// redact - wycina z komunikatu błędu wszystko od „?” do końca adresu (tam bywają klucze).
+// redact - cuts everything from "?" to the end of the url out of an error message (keys live there).
 func redact(s string) string {
 	var b strings.Builder
 	for {
