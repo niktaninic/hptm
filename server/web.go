@@ -10,60 +10,112 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/hook"
 )
 
 // warstwa www przed wszystkim: nagłówki cache, gzip i ochrona panelu PocketBase, gdy serwer jest dostępny z internetu.
 
-// ---- kto może do /_/ (panel pocketbase) ----
+// ---- kto jest kim: zaufane proxy i kto może do /_/ (panel pocketbase) ----
 
-// ADMIN_NETS - sieci, z których wolno wejść do /_/ (np. vpn). domyślnie tylko localhost i sieci prywatne.
-// ADMIN_DENY - pojedyncze adresy z tych sieci, których nie wpuszczamy (np. router, który natuje ruch z internetu).
-var wgNets = func() []*net.IPNet {
-	def := "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+// parseNets - "10.0.0.0/8, 192.168.1.5" → sieci (pojedynczy adres = /32 albo /128)
+func parseNets(list string) []*net.IPNet {
 	var out []*net.IPNet
-	for _, c := range strings.Split(env("ADMIN_NETS", def), ",") {
-		if _, n, err := net.ParseCIDR(strings.TrimSpace(c)); err == nil {
+	for _, c := range strings.Split(list, ",") {
+		c = strings.TrimSpace(c)
+		if c == "" {
+			continue
+		}
+		if !strings.Contains(c, "/") {
+			if ip := net.ParseIP(c); ip != nil {
+				bits := 32
+				if ip.To4() == nil {
+					bits = 128
+				}
+				c = c + "/" + strconv.Itoa(bits)
+			}
+		}
+		if _, n, err := net.ParseCIDR(c); err == nil {
 			out = append(out, n)
+		} else {
+			log.Printf("zła sieć %q: %v", c, err)
 		}
 	}
 	return out
-}()
-
-var wgDenied = func() map[string]bool {
-	m := map[string]bool{}
-	for _, ip := range strings.Split(os.Getenv("ADMIN_DENY"), ",") {
-		if ip = strings.TrimSpace(ip); ip != "" {
-			m[ip] = true
-		}
-	}
-	return m
-}()
-
-// clientIP - adres klienta: za reverse proxy nagłówek X-Real-IP (serwer ma być osiągalny tylko przez proxy!), inaczej adres połączenia.
-func clientIP(r *http.Request) string {
-	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
-		return ip
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
-func fromWG(r *http.Request) bool {
-	s := clientIP(r)
-	ip := net.ParseIP(s)
-	if ip == nil || wgDenied[s] {
-		return false
-	}
-	for _, n := range wgNets {
+func inNets(ip net.IP, nets []*net.IPNet) bool {
+	for _, n := range nets {
 		if n.Contains(ip) {
 			return true
 		}
 	}
 	return false
+}
+
+// netPolicy - kto może do /_/ i komu wierzymy w X-Real-IP. osobny typ, żeby dało się to normalnie przetestować.
+type netPolicy struct {
+	admin   []*net.IPNet    // ADMIN_NETS: dokładnie to, co ustawisz. nic nie doklejamy po cichu
+	deny    map[string]bool // ADMIN_DENY: pojedyncze adresy z tych sieci, których nie wpuszczamy
+	proxies []*net.IPNet    // TRUSTED_PROXIES: tylko od nich bierzemy X-Real-IP / X-Forwarded-For
+}
+
+func newNetPolicy(adminNets, adminDeny, trustedProxies string) netPolicy {
+	p := netPolicy{admin: parseNets(adminNets), deny: map[string]bool{}, proxies: parseNets(trustedProxies)}
+	for _, ip := range strings.Split(adminDeny, ",") {
+		if ip = strings.TrimSpace(ip); ip != "" {
+			p.deny[ip] = true
+		}
+	}
+	return p
+}
+
+// domyślnie: do /_/ tylko z localhosta i sieci prywatnych. proxy: localhost i sieci dockera (172.16/12), bo proxy
+// na tym samym hoście łączy się do kontenera z bramki dockera. proxy gdzie indziej → TRUSTED_PROXIES na jego adres.
+// proxy MUSI ustawiać X-Real-IP, inaczej wszyscy wyglądają jak ta bramka.
+var policy = newNetPolicy(
+	env("ADMIN_NETS", "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"),
+	os.Getenv("ADMIN_DENY"),
+	env("TRUSTED_PROXIES", "127.0.0.0/8,::1/128,172.16.0.0/12"),
+)
+
+func peerIP(r *http.Request) net.IP {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return net.ParseIP(host)
+}
+
+// sanitize - nagłówki z adresem klienta zostają tylko od zaufanego proxy. od kogokolwiek innego wylatują,
+// zanim zobaczy je pocketbase (limit prób logowania) albo nasze /_/. inaczej każdy wpisze sobie 127.0.0.1.
+func (p netPolicy) sanitize(r *http.Request) {
+	if ip := peerIP(r); ip != nil && inNets(ip, p.proxies) {
+		return
+	}
+	r.Header.Del("X-Real-IP")
+	r.Header.Del("X-Forwarded-For")
+	r.Header.Del("Forwarded")
+}
+
+// clientIP - adres klienta (po sanitize: X-Real-IP tylko od zaufanego proxy, inaczej adres połączenia)
+func (p netPolicy) clientIP(r *http.Request) string {
+	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
+		if peer := peerIP(r); peer != nil && inNets(peer, p.proxies) {
+			return ip
+		}
+	}
+	if ip := peerIP(r); ip != nil {
+		return ip.String()
+	}
+	return r.RemoteAddr
+}
+
+func (p netPolicy) adminAllowed(r *http.Request) bool {
+	s := p.clientIP(r)
+	ip := net.ParseIP(s)
+	return ip != nil && !p.deny[s] && inNets(ip, p.admin)
 }
 
 // ---- gzip ----
@@ -148,14 +200,23 @@ func (w *gzWriter) close() {
 
 // ---- middleware ----
 
-// registerWeb - cache przeglądarki, gzip, /_/ tylko z ADMIN_NETS.
+// registerWeb - nagłówki adresu tylko od zaufanego proxy, /_/ tylko z ADMIN_NETS, cache przeglądarki, gzip.
 func registerWeb(se *core.ServeEvent) {
+	// najpierw ze wszystkich (przed limitem prób pocketbase, który czyta adres klienta z nagłówków)
+	se.Router.Bind(&hook.Handler[*core.RequestEvent]{
+		Id:       "hptmSanitizeClientIP",
+		Priority: apis.DefaultRateLimitMiddlewarePriority - 100,
+		Func: func(e *core.RequestEvent) error {
+			policy.sanitize(e.Request)
+			return e.Next()
+		},
+	})
 	se.Router.BindFunc(func(e *core.RequestEvent) error {
 		r := e.Request
 		p := r.URL.Path
 
 		// panel admina pocketbase tylko z zaufanych sieci, nawet jak reszta wisi w internecie
-		if (p == "/_" || strings.HasPrefix(p, "/_/")) && !fromWG(r) {
+		if (p == "/_" || strings.HasPrefix(p, "/_/")) && !policy.adminAllowed(r) {
 			return e.ForbiddenError("panel pocketbase jest dostępny tylko z zaufanej sieci", nil)
 		}
 

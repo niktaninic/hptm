@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	
 	"github.com/pocketbase/pocketbase/core"
@@ -67,3 +69,43 @@ func TestCleanupKeepsRecordings(t *testing.T) {
 }
 
 // bug 3: cudzy telefon widział i kasował wszystko
+
+func TestNetPolicy(t *testing.T) {
+	p := newNetPolicy("10.8.0.0/24", "10.8.0.1", "10.0.20.10")
+	req := func(peer, realIP string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/_/", nil)
+		r.RemoteAddr = peer + ":5555"
+		if realIP != "" {
+			r.Header.Set("X-Real-IP", realIP)
+			r.Header.Set("X-Forwarded-For", realIP)
+		}
+		p.sanitize(r)
+		return r
+	}
+	cases := []struct {
+		name         string
+		peer, realIP string
+		admin        bool
+		ip           string
+	}{
+		{"z internetu podaje sobie 127.0.0.1", "203.0.113.7", "127.0.0.1", false, "203.0.113.7"},
+		{"z internetu podaje sobie vpn", "203.0.113.7", "10.8.0.5", false, "203.0.113.7"},
+		{"docker 172.x już nie wchodzi z automatu", "172.17.0.5", "", false, "172.17.0.5"},
+		{"przez proxy z vpn", "10.0.20.10", "10.8.0.5", true, "10.8.0.5"},
+		{"przez proxy z internetu", "10.0.20.10", "198.51.100.2", false, "198.51.100.2"},
+		{"router z listy deny", "10.0.20.10", "10.8.0.1", false, "10.8.0.1"},
+		{"prosto z vpn bez proxy", "10.8.0.7", "", true, "10.8.0.7"},
+	}
+	for _, c := range cases {
+		r := req(c.peer, c.realIP)
+		if got := p.adminAllowed(r); got != c.admin {
+			t.Errorf("%s: /_/ = %v, chcę %v", c.name, got, c.admin)
+		}
+		if got := p.clientIP(r); got != c.ip {
+			t.Errorf("%s: ip = %s, chcę %s", c.name, got, c.ip)
+		}
+		if c.peer != "10.0.20.10" && r.Header.Get("X-Forwarded-For") != "" {
+			t.Errorf("%s: X-Forwarded-For od obcego powinien wylecieć", c.name)
+		}
+	}
+}

@@ -10,6 +10,7 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "${BIND:-0.0.0.0}:${PORT:-8090}:8090"   # wystaw tylko dla reverse proxy (ono ustawia X-Real-IP)
+      # domyślnie tylko localhost. proxy na innej maszynie? BIND=0.0.0.0 + firewall + TRUSTED_PROXIES w .env
+      - "${BIND:-127.0.0.1}:${PORT:-8090}:8090"
     volumes:
       - ./data/pb:/pb/pb_data                   # baza: urządzenia, trasy, przebiegi, pamięć tras

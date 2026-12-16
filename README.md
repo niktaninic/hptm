@@ -43,9 +43,16 @@ cd panel && npm ci && npm run dev    # proxy /api i /map na PB_DEV_URL (domyśln
 
 ### wystawienie na świat
 
-serwer ma stać za reverse proxy (caddy, nginx, cokolwiek), które ustawia `X-Real-IP`. port 8090 ma być
-dostępny **tylko** dla proxy, inaczej każdy podrobi sobie nagłówek. panel admina pocketbase (`/_/`) wpuszcza
-tylko adresy z `ADMIN_NETS` (domyślnie localhost i sieci prywatne). logowanie ma limit prób, ale hasło i tak daj długie.
+domyślnie port słucha tylko na `127.0.0.1`, więc z zewnątrz nic nie wejdzie, dopóki nie postawisz reverse proxy
+(caddy, nginx, cokolwiek) obok. proxy ustawia `X-Real-IP`, a serwer wierzy temu nagłówkowi **tylko** od adresów
+z `TRUSTED_PROXIES` (domyślnie localhost i sieci dockera, bo proxy na tym samym hoście łączy się z bramki dockera).
+proxy **musi** ustawiać `X-Real-IP`, inaczej wszyscy wyglądają jak ta bramka. od kogokolwiek innego nagłówki z adresem wylatują, zanim zobaczy je
+pocketbase, więc nikt nie wpisze sobie `127.0.0.1` i nie ominie limitu prób logowania.
+
+proxy na innej maszynie: `BIND=0.0.0.0`, firewall wpuszcza na port tylko proxy, a jego adres idzie do `TRUSTED_PROXIES`.
+
+panel admina pocketbase (`/_/`) wpuszcza tylko adresy z `ADMIN_NETS` (domyślnie localhost i sieci prywatne,
+ustawione sieci zastępują domyślne, nic nie jest doklejane). serwer w kontenerze chodzi jako zwykły użytkownik.
 
 ## klucze (wszystkie opcjonalne)
 
