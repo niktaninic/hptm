@@ -55,7 +55,7 @@ func pointsKey(source string, points []engine.Point) string {
 // route - z pamięci albo z routera. preferowane źródło: "graphhopper", "valhalla" albo "" (auto).
 func (r *Router) Route(ctx context.Context, points []engine.Point, preferred string) (engine.Route, error) {
 	if len(points) < 2 {
-		return engine.Route{}, errors.New("potrzeba co najmniej 2 punktów")
+		return engine.Route{}, errors.New("needs at least 2 points")
 	}
 	type candidate struct {
 		name string
@@ -83,7 +83,7 @@ func (r *Router) Route(ctx context.Context, points []engine.Point, preferred str
 		}
 		rt, err := c.p.Route(ctx, points)
 		if err != nil {
-			log.Printf("trasa %s: %v", c.name, err)
+			log.Printf("route %s: %v", c.name, err)
 			errs = append(errs, err.Error())
 			continue
 		}
@@ -94,14 +94,14 @@ func (r *Router) Route(ctx context.Context, points []engine.Point, preferred str
 		}
 		return rt, nil
 	}
-	return engine.Route{}, fmt.Errorf("nie udało się wyznaczyć trasy: %s", strings.Join(errs, "; "))
+	return engine.Route{}, fmt.Errorf("couldn't find a route: %s", strings.Join(errs, "; "))
 }
 
 // search - geokodowanie z pamięcią.
 func (r *Router) Search(ctx context.Context, q string) ([]Place, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
-		return nil, errors.New("puste zapytanie")
+		return nil, errors.New("empty query")
 	}
 	if p, ok := FromCoordinates(q); ok {
 		return []Place{p}, nil
@@ -171,7 +171,7 @@ func (r *Router) FuelAlong(ctx context.Context, key string, line [][2]float64) (
 		}
 	}
 	if r.Overpass == nil {
-		return nil, errors.New("brak serwera Overpass")
+		return nil, errors.New("no Overpass server")
 	}
 	s, err := r.Overpass.FuelAlong(ctx, line)
 	if err != nil {
@@ -228,7 +228,7 @@ func (r *Router) POIAlong(ctx context.Context, key string, line [][2]float64) ([
 		}
 	}
 	if r.Overpass == nil {
-		return nil, errors.New("brak serwera Overpass")
+		return nil, errors.New("no Overpass server")
 	}
 	p, err := r.Overpass.POIAlong(ctx, line)
 	if err != nil {

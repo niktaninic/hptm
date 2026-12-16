@@ -63,7 +63,7 @@ func (v Valhalla) Route(ctx context.Context, points []engine.Point) (engine.Rout
 		return engine.Route{}, err
 	}
 	if len(r.Trip.Legs) == 0 {
-		return engine.Route{}, errors.New("valhalla: brak trasy")
+		return engine.Route{}, errors.New("valhalla: no route")
 	}
 
 	rt := engine.Route{Source: "valhalla"}
@@ -86,7 +86,7 @@ func (v Valhalla) Route(ctx context.Context, points []engine.Point) (engine.Rout
 		}
 	}
 	if len(rt.Points) < 2 {
-		return engine.Route{}, errors.New("valhalla: za krótka trasa")
+		return engine.Route{}, errors.New("valhalla: route too short")
 	}
 
 	// cechy dróg osobno dla każdego odcinka (zawracanie w punkcie pośrednim psuje dopasowanie),
@@ -102,7 +102,7 @@ func (v Valhalla) Route(ctx context.Context, points []engine.Point) (engine.Rout
 		}
 	}
 	if len(rt.Edges) == 0 {
-		return engine.Route{}, errors.New("valhalla: brak cech dróg")
+		return engine.Route{}, errors.New("valhalla: no road attributes")
 	}
 	return rt, nil
 }

@@ -24,7 +24,7 @@ func TestZxyToID(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := ZxyToID(c.z, c.x, c.y); got != c.id {
-			t.Errorf("ZxyToID(%d,%d,%d) = %d, chcę %d", c.z, c.x, c.y, got, c.id)
+			t.Errorf("ZxyToID(%d,%d,%d) = %d, want %d", c.z, c.x, c.y, got, c.id)
 		}
 	}
 	// różne kafelki na tym samym poziomie → różne numery
@@ -33,7 +33,7 @@ func TestZxyToID(t *testing.T) {
 		for y := uint32(0); y < 16; y++ {
 			id := ZxyToID(4, x, y)
 			if seen[id] || id < 85 || id >= 85+256 {
-				t.Fatalf("zły numer %d dla 4/%d/%d", id, x, y)
+				t.Fatalf("bad number %d for 4/%d/%d", id, x, y)
 			}
 			seen[id] = true
 		}
@@ -44,14 +44,14 @@ func TestZxyToID(t *testing.T) {
 func TestAgainstCLI(t *testing.T) {
 	file, bin := os.Getenv("PMTILES_TEST_FILE"), os.Getenv("PMTILES_BIN")
 	if file == "" || bin == "" {
-		t.Skip("brak PMTILES_TEST_FILE / PMTILES_BIN")
+		t.Skip("no PMTILES_TEST_FILE / PMTILES_BIN")
 	}
 	r, err := Open(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	t.Logf("nagłówek: %+v", r.Header)
+	t.Logf("header: %+v", r.Header)
 	checked := 0
 	// centrum wycinka na kolejnych poziomach
 	for z := r.Header.MinZoom; z <= r.Header.MaxZoom; z++ {
@@ -72,15 +72,15 @@ func TestAgainstCLI(t *testing.T) {
 				t.Fatalf("pmtiles tile %d/%d/%d: %v", z, x, y, err)
 			}
 			if !bytes.Equal(gunzipMaybe(t, got), gunzipMaybe(t, out)) {
-				t.Errorf("kafelek %d/%d/%d różny: %d vs %d B", z, x, y, len(got), len(out))
+				t.Errorf("tile %d/%d/%d differs: %d vs %d B", z, x, y, len(got), len(out))
 			}
 			checked++
 		}
 	}
 	if missing, _ := r.Tile(10, 0, 0); missing != nil {
-		t.Error("kafelek poza wycinkiem powinien być pusty")
+		t.Error("a tile outside the extract should be empty")
 	}
-	t.Logf("sprawdzone kafelki: %d", checked)
+	t.Logf("tiles checked: %d", checked)
 }
 
 func latToY(lat float64, z uint8) uint32 {

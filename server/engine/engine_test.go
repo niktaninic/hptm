@@ -29,23 +29,23 @@ func checkPhysics(t *testing.T, r Result, p Profile) {
 	t.Helper()
 	s := r.Ride.Samples
 	if s.V[0] != 0 || s.V[len(s.V)-1] != 0 {
-		t.Errorf("start/koniec nie stoi: %v … %v", s.V[0], s.V[len(s.V)-1])
+		t.Errorf("start/end not standing: %v … %v", s.V[0], s.V[len(s.V)-1])
 	}
 	for i := 1; i < len(s.T); i++ {
 		if s.T[i]-s.T[i-1] != 1 {
-			t.Fatalf("krok czasu %v", s.T[i]-s.T[i-1])
+			t.Fatalf("time step %v", s.T[i]-s.T[i-1])
 		}
 		dv := s.V[i] - s.V[i-1]
 		if dv > p.Accel+0.05 {
-			t.Errorf("za ostre przyspieszenie %.2f m/s² w %d s", dv, i)
+			t.Errorf("acceleration too harsh %.2f m/s² at %d s", dv, i)
 		}
 		if -dv > p.Brake+0.05 {
-			t.Errorf("za ostre hamowanie %.2f m/s² w %d s", -dv, i)
+			t.Errorf("braking too harsh %.2f m/s² at %d s", -dv, i)
 		}
 	}
 	for _, col := range [][]float64{s.Lat, s.Lon, s.V, s.Heading, s.Accuracy, s.Alt} {
 		if len(col) != len(s.T) {
-			t.Fatal("kolumny różnej długości")
+			t.Fatal("columns of different lengths")
 		}
 	}
 }
@@ -59,10 +59,10 @@ func TestNationalNormal(t *testing.T) {
 	checkPhysics(t, r, p)
 	vmax := r.Summary.VmaxKmh
 	if vmax < 80 || vmax > 90*1.12*1.25 {
-		t.Errorf("vmax %v km/h poza rozsądnym zakresem dla krajowej 90", vmax)
+		t.Errorf("vmax %v km/h outside a sane range for a 90 national road", vmax)
 	}
 	if math.Abs(r.Summary.LengthM-5000) > 10 {
-		t.Errorf("długość %v", r.Summary.LengthM)
+		t.Errorf("length %v", r.Summary.LengthM)
 	}
 }
 
@@ -82,9 +82,9 @@ func TestMotorwayCrazy(t *testing.T) {
 	}
 	avg = avg / float64(len(mid)) * 3.6
 	if avg < 185 || avg > 265 {
-		t.Errorf("średnia na autostradzie %v km/h, chciałem 200–250", avg)
+		t.Errorf("motorway average %v km/h, wanted 200–250", avg)
 	}
-	t.Logf("autostrada: vmax %v, średnia w środku %.0f, czas %v s", r.Summary.VmaxKmh, avg, r.Summary.DurationS)
+	t.Logf("motorway: vmax %v, middle average %.0f, time %v s", r.Summary.VmaxKmh, avg, r.Summary.DurationS)
 }
 
 func TestRedLightStops(t *testing.T) {
@@ -112,10 +112,10 @@ func TestRedLightStops(t *testing.T) {
 		}
 	}
 	if longest < 28 {
-		t.Errorf("na światłach stał tylko %d s", longest)
+		t.Errorf("stood at the lights only %d s", longest)
 	}
 	if r.Summary.Stops != 1 {
-		t.Errorf("postoje = %d", r.Summary.Stops)
+		t.Errorf("stops = %d", r.Summary.Stops)
 	}
 }
 
@@ -150,10 +150,10 @@ func TestTurnSlowsDown(t *testing.T) {
 		}
 	}
 	if s.V[bi]*3.6 > 30 {
-		t.Errorf("w skręcie %v km/h", s.V[bi]*3.6)
+		t.Errorf("in the turn %v km/h", s.V[bi]*3.6)
 	}
 	if h := s.Heading[len(s.Heading)-10]; h < 80 || h > 100 {
-		t.Errorf("po skręcie kurs %v, chciałem ~90", h)
+		t.Errorf("heading after the turn %v, wanted ~90", h)
 	}
 }
 
@@ -164,12 +164,12 @@ func TestDeterministic(t *testing.T) {
 	ja, _ := json.Marshal(a)
 	jb, _ := json.Marshal(b)
 	if string(ja) != string(jb) {
-		t.Error("to samo ziarno, inny wynik")
+		t.Error("same seed, different result")
 	}
 	c, _ := Simulate(straight(3000, "primary", 0), Options{Profile: p, Seed: 43})
 	jc, _ := json.Marshal(c)
 	if string(ja) == string(jc) {
-		t.Error("inne ziarno, ten sam wynik")
+		t.Error("different seed, same result")
 	}
 }
 
@@ -180,13 +180,13 @@ func TestJSONMatchesApp(t *testing.T) {
 	_ = json.Unmarshal(b, &m)
 	for _, k := range []string{"version", "id", "name", "loop", "samples", "segments"} {
 		if _, ok := m[k]; !ok {
-			t.Errorf("brak pola %q", k)
+			t.Errorf("missing field %q", k)
 		}
 	}
 	s := m["samples"].(map[string]any)
 	for _, k := range []string{"t", "lat", "lon", "v", "heading", "accuracy", "alt"} {
 		if _, ok := s[k]; !ok {
-			t.Errorf("brak kolumny %q", k)
+			t.Errorf("missing column %q", k)
 		}
 	}
 }
@@ -203,7 +203,7 @@ func TestDriveClasses(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := DriveClass(c.k, c.l); got != c.want {
-			t.Errorf("%s/%d → %s, chciałem %s", c.k, c.l, got, c.want)
+			t.Errorf("%s/%d → %s, wanted %s", c.k, c.l, got, c.want)
 		}
 	}
 }
@@ -214,10 +214,10 @@ func TestProfileSliders(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.CarVmax < 320 || Profiles["calm"].Classes[ClassMotorway].To != 135 {
-		t.Error("suwak nie podniósł vmax auta albo zmienił profil bazowy")
+		t.Error("the slider didn't raise the car's vmax or changed the base profile")
 	}
 	if _, err := ProfileByName("calm", map[string]Range{"kosmos": {1, 2}}); err == nil {
-		t.Error("nieznana klasa przeszła")
+		t.Error("unknown class got through")
 	}
 }
 
@@ -231,13 +231,13 @@ func TestTrafficLevel(t *testing.T) {
 	}
 	// 14.12.2026 to poniedziałek
 	if l := TrafficLevel(at("2026-12-14 07:40"), ClassCity); l < 0.75 {
-		t.Errorf("poranny szczyt w mieście za luźny: %.2f", l)
+		t.Errorf("morning rush in town too light: %.2f", l)
 	}
 	if l := TrafficLevel(at("2026-12-14 03:00"), ClassCity); l > 0.15 {
-		t.Errorf("w nocy za tłoczno: %.2f", l)
+		t.Errorf("too busy at night: %.2f", l)
 	}
 	if a, b := TrafficLevel(at("2026-12-18 16:30"), ClassExpressway), TrafficLevel(at("2026-12-15 16:30"), ClassExpressway); a <= b {
-		t.Errorf("piątek po południu na ekspresówce nie gorszy niż wtorek: %.2f vs %.2f", a, b)
+		t.Errorf("friday afternoon on the expressway no worse than tuesday: %.2f vs %.2f", a, b)
 	}
 }
 
@@ -257,20 +257,20 @@ func TestTrafficSlowsAndOvertakes(t *testing.T) {
 	checkPhysics(t, a, p)
 	checkPhysics(t, b, p)
 	if b.Summary.DurationS <= a.Summary.DurationS {
-		t.Errorf("w szczycie nie wolniej: %v s vs nocą %v s", b.Summary.DurationS, a.Summary.DurationS)
+		t.Errorf("not slower in rush hour: %v s vs %v s at night", b.Summary.DurationS, a.Summary.DurationS)
 	}
 	// w piątkowym szczycie tłok za duży na wyprzedzanie, ale we wtorek przed południem - tak
 	mid, _ := time.ParseInLocation("2006-01-02 15:04", "2026-12-15 11:00", warsaw)
 	d, _ := Simulate(rt, Options{Profile: p, Seed: 3, Departure: mid})
 	checkPhysics(t, d, p)
 	if d.Summary.Overtakes == 0 {
-		t.Error("na 30 km krajówki we wtorek ani razu nie wyprzedził")
+		t.Error("didn't overtake once on 30 km of national road on a tuesday")
 	}
-	t.Logf("noc %v s, wtorek %v s (wyprzedzeń %d, tłok %.2f), piątek %v s (tłok %.2f)", a.Summary.DurationS, d.Summary.DurationS, d.Summary.Overtakes, d.Summary.Traffic, b.Summary.DurationS, b.Summary.Traffic)
+	t.Logf("night %v s, tuesday %v s (overtakes %d, traffic %.2f), friday %v s (traffic %.2f)", a.Summary.DurationS, d.Summary.DurationS, d.Summary.Overtakes, d.Summary.Traffic, b.Summary.DurationS, b.Summary.Traffic)
 	// prawdziwy ruch (TomTom): połowa prędkości → dużo wolniej niż nocą
 	c, _ := Simulate(rt, Options{Profile: p, Seed: 3, Departure: night, Live: []LiveFlow{{Index: len(rt.Points) / 2, Factor: 0.5}}})
 	if c.Summary.DurationS < a.Summary.DurationS*1.1 {
-		t.Errorf("korek z TomTom nie spowolnił: %v vs %v", c.Summary.DurationS, a.Summary.DurationS)
+		t.Errorf("TomTom jam didn't slow it down: %v vs %v", c.Summary.DurationS, a.Summary.DurationS)
 	}
 }
 
@@ -285,7 +285,7 @@ func TestPlannedStop(t *testing.T) {
 	}
 	checkPhysics(t, b, p)
 	if d := b.Summary.DurationS - a.Summary.DurationS; d < 600 || d > 660 {
-		t.Errorf("postój 10 min wydłużył jazdę o %v s", d)
+		t.Errorf("a 10 min stop made the ride longer by %v s", d)
 	}
 	// telefon stoi w miejscu postoju (±20 m) przez ~10 min
 	still := 0
@@ -302,7 +302,7 @@ func TestPlannedStop(t *testing.T) {
 				md = math.Min(md, Distance(Point{Lat: b.Ride.Samples.Lat[i], Lon: b.Ride.Samples.Lon[i]}, mid))
 			}
 		}
-		t.Errorf("w miejscu postoju stał tylko %d s (zer %d, najbliżej %.0f m)", still, zeros, md)
+		t.Errorf("stood at the stop only %d s (zeros %d, closest %.0f m)", still, zeros, md)
 	}
 }
 
@@ -335,13 +335,13 @@ func TestSignalRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	if l := longest(green); l > 2 {
-		t.Errorf("zielone, a stał %d s", l)
+		t.Errorf("green, yet it stood %d s", l)
 	}
 	red, err := Simulate(rt, Options{Profile: p, Seed: 3, NoTraffic: true, Signals: []SignalRule{{Lat: sig.Lat, Lon: sig.Lon, StopS: 90}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if l := longest(red); l < 88 {
-		t.Errorf("czerwone 90 s, a stał %d s", l)
+		t.Errorf("red 90 s, yet it stood %d s", l)
 	}
 }

@@ -74,22 +74,22 @@ func backdate(t *testing.T, app core.App, table, id string, days int) {
 func TestCleanupKeepsRecordings(t *testing.T) {
 	app := newApp(t)
 	defer app.Cleanup()
-	oldRide := record(t, app, "rides", map[string]any{"name": "stary przebieg"})
-	oldRec := record(t, app, "rides", map[string]any{"name": "stare nagranie", "recorded": true})
-	fresh := record(t, app, "rides", map[string]any{"name": "świeży"})
+	oldRide := record(t, app, "rides", map[string]any{"name": "old ride"})
+	oldRec := record(t, app, "rides", map[string]any{"name": "old recording", "recorded": true})
+	fresh := record(t, app, "rides", map[string]any{"name": "fresh"})
 	backdate(t, app, "rides", oldRide.Id, 100)
 	backdate(t, app, "rides", oldRec.Id, 400)
 
 	cleanup(app)
 
 	if _, err := app.FindRecordById("rides", oldRide.Id); err == nil {
-		t.Error("stary przebieg powinien wylecieć")
+		t.Error("old ride should be gone")
 	}
 	if _, err := app.FindRecordById("rides", oldRec.Id); err != nil {
-		t.Error("nagranie sprzed roku zniknęło")
+		t.Error("year-old recording disappeared")
 	}
 	if _, err := app.FindRecordById("rides", fresh.Id); err != nil {
-		t.Error("świeży przebieg zniknął")
+		t.Error("fresh ride disappeared")
 	}
 }
 
@@ -100,17 +100,17 @@ func TestDeviceIsolation(t *testing.T) {
 		status                       int
 		want, notWant                []string
 	}{
-		{"cudzy telefon widzi tylko swoje trasy", "a", "GET", "/api/collections/routes/records", "", 200,
-			[]string{`"trasa-kumpla"`}, []string{`"trasa-innego"`, `"trasa-admina"`}},
-		{"mój telefon widzi wszystko", "t", "GET", "/api/collections/routes/records", "", 200,
-			[]string{`"trasa-kumpla"`, `"trasa-innego"`, `"trasa-admina"`}, nil},
-		{"cudzy telefon nie skasuje cudzej trasy", "a", "DELETE", "/api/collections/routes/records/ROUTE_B", "", 404, nil, nil},
-		{"cudzy telefon nie podszyje się pod właściciela", "a", "POST", "/api/collections/routes/records",
+		{"other phone sees only its own routes", "a", "GET", "/api/collections/routes/records", "", 200,
+			[]string{`"mates-route"`}, []string{`"other-route"`, `"admin-route"`}},
+		{"my phone sees everything", "t", "GET", "/api/collections/routes/records", "", 200,
+			[]string{`"mates-route"`, `"other-route"`, `"admin-route"`}, nil},
+		{"other phone can't delete someone else's route", "a", "DELETE", "/api/collections/routes/records/ROUTE_B", "", 404, nil, nil},
+		{"other phone can't pose as the owner", "a", "POST", "/api/collections/routes/records",
 			`{"name":"podrzutek","owner":"OWNER_B","points":[{"name":"x","lat":52.2,"lon":21}]}`, 200, []string{`"owner":"OWNER_A"`}, nil},
-		{"cudzy ślad gps niewidoczny w kolekcji", "a", "GET", "/api/collections/rides/records", "", 200, nil, []string{`"slad-innego"`}},
-		{"cudzy ślad gps niewidoczny przez api", "a", "GET", "/api/hptm/rides/RIDE_B", "", 404, nil, nil},
-		{"przebieg zlecony przez panel - telefon go dostaje", "a", "GET", "/api/hptm/rides/RIDE_CMD", "", 200, []string{`"samples"`}, nil},
-		{"mój telefon dostaje cudzy ślad", "t", "GET", "/api/hptm/rides/RIDE_B", "", 200, []string{`"samples"`}, nil},
+		{"other gps trail hidden in the collection", "a", "GET", "/api/collections/rides/records", "", 200, nil, []string{`"other-trail"`}},
+		{"other gps trail hidden through the api", "a", "GET", "/api/hptm/rides/RIDE_B", "", 404, nil, nil},
+		{"ride assigned by the panel - the phone gets it", "a", "GET", "/api/hptm/rides/RIDE_CMD", "", 200, []string{`"samples"`}, nil},
+		{"my phone gets the other trail", "t", "GET", "/api/hptm/rides/RIDE_B", "", 200, []string{`"samples"`}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -119,11 +119,11 @@ func TestDeviceIsolation(t *testing.T) {
 			a, ta := device(t, app, "kumpel", false)
 			b, _ := device(t, app, "inny", false)
 			_, tt := device(t, app, "moj", true)
-			record(t, app, "routes", map[string]any{"name": "trasa-kumpla", "owner": a.Id, "points": pts})
-			routeB := record(t, app, "routes", map[string]any{"name": "trasa-innego", "owner": b.Id, "points": pts})
-			record(t, app, "routes", map[string]any{"name": "trasa-admina", "points": pts})
-			rideB := record(t, app, "rides", map[string]any{"name": "slad-innego", "owner": b.Id, "recorded": true, "data": `{"samples":{"t":[0]}}`})
-			rideCmd := record(t, app, "rides", map[string]any{"name": "zlecony", "data": `{"samples":{"t":[0]}}`})
+			record(t, app, "routes", map[string]any{"name": "mates-route", "owner": a.Id, "points": pts})
+			routeB := record(t, app, "routes", map[string]any{"name": "other-route", "owner": b.Id, "points": pts})
+			record(t, app, "routes", map[string]any{"name": "admin-route", "points": pts})
+			rideB := record(t, app, "rides", map[string]any{"name": "other-trail", "owner": b.Id, "recorded": true, "data": `{"samples":{"t":[0]}}`})
+			rideCmd := record(t, app, "rides", map[string]any{"name": "assigned", "data": `{"samples":{"t":[0]}}`})
 			a.Set("ride", rideCmd.Id) // panel kazał kumplowi jechać „zlecony”
 			if err := app.Save(a); err != nil {
 				t.Fatal(err)
@@ -177,7 +177,7 @@ func TestNetPolicy(t *testing.T) {
 	}{
 		{"z internetu podaje sobie 127.0.0.1", "203.0.113.7", "127.0.0.1", false, "203.0.113.7"},
 		{"z internetu podaje sobie vpn", "203.0.113.7", "10.8.0.5", false, "203.0.113.7"},
-		{"docker 172.x już nie wchodzi z automatu", "172.17.0.5", "", false, "172.17.0.5"},
+		{"docker 172.x no longer gets in automatically", "172.17.0.5", "", false, "172.17.0.5"},
 		{"przez proxy z vpn", "10.0.20.10", "10.8.0.5", true, "10.8.0.5"},
 		{"przez proxy z internetu", "10.0.20.10", "198.51.100.2", false, "198.51.100.2"},
 		{"router z listy deny", "10.0.20.10", "10.8.0.1", false, "10.8.0.1"},
@@ -186,13 +186,13 @@ func TestNetPolicy(t *testing.T) {
 	for _, c := range cases {
 		r := req(c.peer, c.realIP)
 		if got := p.adminAllowed(r); got != c.admin {
-			t.Errorf("%s: /_/ = %v, chcę %v", c.name, got, c.admin)
+			t.Errorf("%s: /_/ = %v, want %v", c.name, got, c.admin)
 		}
 		if got := p.clientIP(r); got != c.ip {
-			t.Errorf("%s: ip = %s, chcę %s", c.name, got, c.ip)
+			t.Errorf("%s: ip = %s, want %s", c.name, got, c.ip)
 		}
 		if c.peer != "10.0.20.10" && r.Header.Get("X-Forwarded-For") != "" {
-			t.Errorf("%s: X-Forwarded-For od obcego powinien wylecieć", c.name)
+			t.Errorf("%s: X-Forwarded-For from a stranger should be dropped", c.name)
 		}
 	}
 }

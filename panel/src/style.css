@@ -1,5 +1,5 @@
-/* HPTM - „tachograf”: grafitowy asfalt, jeden akcent (żółty jak znak drogowy), wąski krój na nagłówkach
-   i cyfry jak z licznika. Bez kart z cieniem – podział kreskami, jak w karcie drogowej. */
+/* HPTM - "tachograph": graphite asphalt, one accent (road-sign yellow), a condensed face for headings
+   and speedometer digits. No cards with shadows – lines split things, like a driver's logbook. */
 @import "@fontsource/barlow-condensed/latin-600.css";
 @import "@fontsource/barlow-condensed/latin-ext-600.css";
 @import "@fontsource/barlow-condensed/latin-800.css";
@@ -13,20 +13,20 @@
 @import "@fontsource/jetbrains-mono/latin-700.css";
 
 :root {
-  --bg: #0e0f0c;        /* asfalt */
+  --bg: #0e0f0c;        /* asphalt */
   --panel: #141510;
   --raise: #1b1c16;
   --line: #2a2b23;
   --line-2: #3a3b31;
-  --ink: #ece7d8;       /* kość – tekst */
+  --ink: #ece7d8;       /* bone – text */
   --dim: #948f7e;
   --faint: #5f5b4f;
-  --accent: #ffc61a;    /* żółty znak (zmienialny w ustawieniach) */
+  --accent: #ffc61a;    /* road-sign yellow (changeable in settings) */
   --accent-ink: #171300;
   --go: #8fdc6a;
   --hold: #ffb02e;
   --bad: #ff5b45;
-  --done: #63b3ff;      /* przejechana część trasy */
+  --done: #63b3ff;      /* driven part of the route */
   --cond: "Barlow Condensed", "Arial Narrow", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   color-scheme: dark;
@@ -44,7 +44,7 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 h2 .no { font-family: var(--mono); color: var(--accent); letter-spacing: 0; font-size: 12px; }
 h2 .grow { flex: 1; height: 1px; background: var(--line); }
 
-/* przyciski: prostokątne, cienka ramka; główny - pełny akcent */
+/* buttons: rectangular, thin border; primary - solid accent */
 button {
   font: 600 14px/1 var(--cond); letter-spacing: .06em; text-transform: uppercase;
   background: transparent; color: var(--ink); border: 1px solid var(--line-2); border-radius: 3px;
@@ -80,17 +80,17 @@ label { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: poi
 small, .muted { color: var(--dim); font-size: 13px; }
 .error { color: var(--bad); }
 
-/* ---- logowanie ---- */
+/* ---- login ---- */
 .login { max-width: 340px; margin: 16vh auto 0; display: flex; flex-direction: column; gap: 14px; padding: 20px; }
 .login .brand { margin-bottom: 18px; }
 
-/* ---- znak firmowy ---- */
+/* ---- brand ---- */
 .brand { display: flex; align-items: baseline; gap: 10px; }
 .brand h1 { font-size: 30px; font-weight: 800; font-style: italic; letter-spacing: .02em; line-height: 1; }
 .brand .hazard { width: 34px; height: 12px; align-self: center; background: repeating-linear-gradient(-55deg, var(--accent) 0 5px, transparent 5px 10px); }
 .brand small { font-family: var(--mono); font-size: 11px; color: var(--faint); }
 
-/* ---- układ ---- */
+/* ---- layout ---- */
 .layout { display: grid; grid-template-columns: 420px 1fr; height: 100%; }
 aside { overflow-y: auto; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 aside header { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px 16px; border-bottom: 1px solid var(--line); }
@@ -100,15 +100,21 @@ main { position: relative; min-height: 300px; }
 
 .notice { margin: 12px 20px 0; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--raise); cursor: pointer; display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 
-/* ---- ustawienia ---- */
+/* ---- settings ---- */
 .settings { padding: 14px 20px 18px; border-bottom: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; gap: 12px; }
 .settings .set-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 10px; }
 .settings .set-row > span { font: 600 12px var(--cond); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.settings .set-row > span.map-pick { font: inherit; letter-spacing: normal; text-transform: none; color: var(--ink); }
+.settings .map-settings { align-items: start; }
+.map-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.map-pick select { background: var(--panel); color: var(--ink); border: 1px solid var(--line-2); padding: 6px 8px; font: 14px "Barlow", sans-serif; max-width: 100%; }
+.map-pick input { width: 100%; font-size: 13px; }
+.map-pick small { line-height: 1.35; }
 .swatches { display: flex; gap: 8px; }
 .swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
 .swatch.active { border-color: var(--ink); }
 
-/* ---- urządzenia ---- */
+/* ---- devices ---- */
 .device { display: grid; grid-template-columns: 3px 1fr auto; gap: 0 12px; padding: 10px 10px 10px 0; cursor: pointer; border-bottom: 1px dashed var(--line); }
 .device:last-of-type { border-bottom: none; }
 .device .bar { grid-row: span 2; background: var(--line-2); border-radius: 2px; }
@@ -123,7 +129,7 @@ main { position: relative; min-height: 300px; }
 .state.paused { color: var(--hold); }
 .state.error { color: var(--bad); }
 
-/* przyciski sterowania w jednym rzędzie (jak przełączniki na desce) */
+/* control buttons in one row (like switches on a dashboard) */
 .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 3px; overflow: hidden; }
 .seg button { border: none; border-radius: 0; border-right: 1px solid var(--line-2); }
@@ -134,7 +140,7 @@ main { position: relative; min-height: 300px; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
 .controls .spacer { flex: 1; }
 
-/* jazda: duży odczyt jak licznik + linijka postępu */
+/* ride: a big speedometer readout + progress ruler */
 .ride-card { margin: 14px 0 4px; padding: 14px; background: var(--bg); border: 1px solid var(--line); }
 .ride-card .route-name { font: 600 13px/1.2 var(--cond); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
 .readout { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 10px; }
@@ -155,7 +161,7 @@ main { position: relative; min-height: 300px; }
 .scheduled { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 10px 12px; border: 1px dashed var(--accent); color: var(--accent); font-size: 14px; }
 .scheduled span { flex: 1; color: var(--ink); }
 
-/* ---- trasa jak karta drogowa: punkty połączone linią ---- */
+/* ---- route like a roadbook: points joined by a line ---- */
 .point { position: relative; padding-left: 34px; margin-bottom: 4px; }
 .point::before { content: ""; position: absolute; left: 11px; top: 30px; bottom: -12px; width: 2px; background: repeating-linear-gradient(var(--line-2) 0 5px, transparent 5px 9px); }
 .point:last-child::before { display: none; }
@@ -176,7 +182,7 @@ main { position: relative; min-height: 300px; }
 .start-at input { width: auto; flex: 1; min-width: 0; font-family: var(--mono); font-size: 14px; }
 .actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 
-/* wynik: arkusz liczb */
+/* result: a sheet of numbers */
 .result { margin-top: 18px; border-top: 2px solid var(--accent); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .result .title { font: 600 20px/1.15 var(--cond); }
 .sheet { display: grid; grid-template-columns: repeat(4, minmax(max-content, 1fr)); border: 1px solid var(--line); }
@@ -199,14 +205,14 @@ main { position: relative; min-height: 300px; }
 .saved .n { font: 600 17px var(--cond); }
 .saved:hover .n { color: var(--accent); }
 
-/* ---- okno QR ---- */
+/* ---- QR dialog ---- */
 .backdrop { position: fixed; inset: 0; background: #000b; display: grid; place-items: center; z-index: 2000; backdrop-filter: blur(2px); }
 .dialog { background: var(--panel); border: 1px solid var(--line-2); border-top: 3px solid var(--accent); padding: 22px; text-align: center; max-width: 340px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .dialog h2 { margin: 0; }
 .dialog img { background: #fff; padding: 6px; }
 .code { font: 700 24px var(--mono); letter-spacing: 4px; color: var(--accent); }
 
-/* ---- mapa ---- */
+/* ---- map ---- */
 .marker { white-space: nowrap; width: 28px; height: 28px; }
 .marker svg { display: block; filter: drop-shadow(0 1px 3px #000c); }
 .marker span { position: absolute; left: 32px; top: 4px; background: var(--bg); border: 1px solid var(--line-2); color: var(--ink); padding: 2px 6px; font: 11.5px var(--mono); }
@@ -239,7 +245,7 @@ main { position: relative; min-height: 300px; }
 .handle { display: none; }
 .header-buttons { display: flex; gap: 2px; }
 
-/* telefon: mapa u góry, pod nią panel wysuwany do trzech wysokości */
+/* phone: map on top, below it a sheet that slides to three heights */
 @media (max-width: 800px), (pointer: coarse) and (orientation: portrait) {
   .layout { display: flex; flex-direction: column-reverse; height: 100dvh; }
   main { flex: 1; min-height: 100px; }
@@ -263,7 +269,7 @@ main { position: relative; min-height: 300px; }
   .sheet div { padding: 8px; }
 }
 
-/* ---- panel deweloperski ---- */
+/* ---- dev panel ---- */
 .dev { max-width: 1400px; margin: 0 auto; padding: 18px; display: flex; flex-direction: column; gap: 18px; }
 .dev header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .dev header .live { margin: 0 0 0 auto; font-family: var(--mono); font-size: 12px; }
@@ -304,7 +310,7 @@ main { position: relative; min-height: 300px; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
-/* ---- etap 10: wykres, profile, konwój, światła ---- */
+/* ---- chart, profiles, convoy, lights ---- */
 .speed-chart { margin-top: 2px; }
 .speed-chart svg { display: block; touch-action: pan-y; cursor: crosshair; }
 .speed-chart .grid { stroke: var(--line); stroke-width: 1; }

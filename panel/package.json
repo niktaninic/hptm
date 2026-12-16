@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/style.mjs",
+    "build": "node scripts/i18n-check.mjs && tsc --noEmit && vite build && node scripts/style.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

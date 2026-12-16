@@ -19,9 +19,9 @@ func TestPOIAlong(t *testing.T) {
 		kinds += p.Kind + " "
 	}
 	if kinds != "rail signal camera " {
-		t.Fatalf("rodzaje: %q", kinds)
+		t.Fatalf("kinds: %q", kinds)
 	}
 	if got[2].MaxSpeed != "70" || got[0].Km < 1.2 || got[0].Km > 1.4 {
-		t.Errorf("zły punkt: %+v", got)
+		t.Errorf("bad point: %+v", got)
 	}
 }

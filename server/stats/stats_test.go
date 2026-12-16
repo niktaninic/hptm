@@ -12,7 +12,7 @@ import (
 func TestRedactKeys(t *testing.T) {
 	got := redact(`Get "https://api.tomtom.com/x.png?key=SEKRET&a=1": dial tcp: timeout`)
 	if strings.Contains(got, "SEKRET") {
-		t.Fatalf("klucz w błędzie: %s", got)
+		t.Fatalf("key in the error: %s", got)
 	}
 }
 
@@ -52,11 +52,11 @@ func TestTransportCounts(t *testing.T) {
 	host = host[:strings.Index(host, ":")]
 	c1 := s.Out[host]
 	if c1.Requests != 2 || c1.Errors != 1 {
-		t.Fatalf("liczniki: %+v", c1)
+		t.Fatalf("counters: %+v", c1)
 	}
 	for _, call := range s.Recent {
 		if strings.Contains(call.Path, "SEKRET") {
-			t.Fatal("klucz w liście wywołań")
+			t.Fatal("key in the call list")
 		}
 	}
 }

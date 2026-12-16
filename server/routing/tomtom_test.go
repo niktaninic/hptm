@@ -16,7 +16,7 @@ func TestTrafficTileBreaker(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if strings.Contains(r.URL.RawQuery, "thickness") {
-			t.Errorf("thickness w zapytaniu: %s", r.URL.RawQuery)
+			t.Errorf("thickness in the request: %s", r.URL.RawQuery)
 		}
 		w.WriteHeader(status)
 		w.Write([]byte("png"))
@@ -29,30 +29,30 @@ func TestTrafficTileBreaker(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := tt.TrafficTile(ctx, 12, 1, 1, false); err == nil || errors.Is(err, ErrTilesDown) {
-		t.Fatalf("pierwszy błąd ma przejść jak jest: %v", err)
+		t.Fatalf("the first error should pass through as is: %v", err)
 	}
 	for i := 2; i < 30; i++ {
 		if _, err := tt.TrafficTile(ctx, 12, i, i, false); !errors.Is(err, ErrTilesDown) {
-			t.Fatalf("po 400 bezpiecznik ma trzymać, a jest %v", err)
+			t.Fatalf("after a 400 the breaker should hold, got %v", err)
 		}
 	}
 	if calls != 1 {
-		t.Fatalf("po błędzie poszło %d zapytań do TomToma, ma być 1", calls)
+		t.Fatalf("%d requests went to TomTom after the error, should be 1", calls)
 	}
 	if time.Until(tilesDownUntil) < 50*time.Minute {
-		t.Fatalf("4xx to długa przerwa, a jest %v", time.Until(tilesDownUntil))
+		t.Fatalf("4xx means a long pause, got %v", time.Until(tilesDownUntil))
 	}
 
 	reset()
 	status = http.StatusServiceUnavailable
 	tt.TrafficTile(ctx, 12, 1, 1, false)
 	if d := time.Until(tilesDownUntil); d > 3*time.Minute || d <= 0 {
-		t.Fatalf("5xx to krótka przerwa, a jest %v", d)
+		t.Fatalf("5xx means a short pause, got %v", d)
 	}
 
 	reset()
 	status = http.StatusOK
 	if png, err := tt.TrafficTile(ctx, 12, 1, 1, false); err != nil || string(png) != "png" {
-		t.Fatalf("zdrowy TomTom: %v %q", err, png)
+		t.Fatalf("healthy TomTom: %v %q", err, png)
 	}
 }

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react"
+import { t } from "./i18n"
 import * as maplibregl from "maplibre-gl"
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { pb, splitLine, type Device, type Place, type SignalRule, type Station } from "./api"
 import { IconMoon, IconSigns, IconSun, IconTraffic } from "./icons"
 import { POI_LABELS, signImage, type POI, type POIKind } from "./signs"
 
-// MapLibre 6 szuka workera obok swojego pliku - po buildzie go tam nie ma, więc Vite pakuje go osobno i podajemy adres
+// MapLibre 6 looks for its worker next to its own file - not there after the build, so Vite bundles it separately and we pass the url
 maplibregl.setWorkerUrl(workerUrl)
 
-// mapa: zwykłe kafelki z/x/y z naszego serwera (styl podaje adres z wersją mapy - przeglądarka trzyma je w cache)
+// map: plain z/x/y tiles from our server (the style gives a url with the map version - the browser caches them)
 
 export type Theme = "dark" | "light"
 const styleUrl = (t: Theme) => `${window.location.origin}/map/style/${t}.json`
@@ -24,9 +25,9 @@ const lineData = (l: Line | null) => ({
 export type MapPoint = { index: number; place: Place; label: string }
 
 type Props = {
-  /** linia trasy do pokazania (policzona albo ta, którą jedzie wybrany telefon) */
+  /** route line to show (computed, or the one the selected phone is driving) */
   line: Line | null
-  /** wybrany telefon jedzie po `line` - część przejechana inaczej */
+  /** the selected phone is driving `line` - the driven part looks different */
   tracking: Device | null
   devices: Device[]
   selected: string | null
@@ -34,14 +35,14 @@ type Props = {
   pick: { lat: number; lon: number } | null
   onLongPress: (lat: number, lon: number) => void
   onMovePoint: (i: number, lat: number, lon: number) => void
-  /** stacje paliw przy trasie - kliknięcie dodaje postój */
+  /** fuel stations along the route - click adds a stop */
   stations: Station[]
   onStation: (s: Station) => void
-  /** serwer ma klucz TomTom - można włączyć warstwę natężenia ruchu */
+  /** the server has a TomTom key - traffic layer can be turned on */
   traffic: boolean
   /** sygnalizacja, znaki, przejazdy przy trasie */
   poi: POI[]
-  /** ustawienia z panelu (zapamiętane w przeglądarce) */
+  /** panel settings (kept in the browser) */
   theme: Theme
   setTheme: (t: Theme) => void
   showTraffic: boolean
@@ -50,24 +51,24 @@ type Props = {
   setShowPoi: (b: boolean) => void
   /** akcent (kolor trasy) - zmiana przemalowuje warstwy */
   accent: string
-  /** światła ustawione ręcznie (czerwone / zielone) i co zrobić po kliknięciu w sygnalizację */
+  /** lights set by hand (red / green) and what to do when a traffic light is clicked */
   signalRules: SignalRule[]
   onSignal: (lat: number, lon: number, stopS: number | null) => void
-  /** wygląd telefonu na mapie i grubość trasy */
+  /** phone marker look and route thickness */
   marker: MarkerStyle
   thick: boolean
 }
 
 export type MarkerStyle = "arrow" | "car" | "dot"
 
-/** mapa (MapLibre, kafelki z własnego serwera): trasa, punkty, telefony ze strzałką kierunku. */
+/** map (MapLibre, tiles from our own server): route, points, phones with a heading arrow. */
 export function MapView({ line, tracking, devices, selected, points, pick, onLongPress, onMovePoint, stations, onStation, traffic, poi, theme, setTheme, showTraffic, setShowTraffic, showPoi, setShowPoi, accent, signalRules, onSignal, marker, thick }: Props) {
   const div = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const markers = useRef(new Map<string, maplibregl.Marker>())
   const pointMarkers = useRef<maplibregl.Marker[]>([])
   const pickMarker = useRef<maplibregl.Marker | null>(null)
-  const [styleLoads, setStyleLoads] = useState(0) // licznik wczytań stylu - po zmianie motywu trzeba dodać warstwy od nowa
+  const [styleLoads, setStyleLoads] = useState(0) // style load counter - after a theme switch the layers have to be added again
   const handlers = useRef({ onLongPress, onMovePoint, onStation, onSignal })
   useEffect(() => { handlers.current = { onLongPress, onMovePoint, onStation, onSignal } })
   const stationMarkers = useRef<maplibregl.Marker[]>([])
@@ -75,12 +76,12 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
   useEffect(() => {
     const m = new maplibregl.Map({
       container: div.current!, style: styleUrl(theme), center: [19.4, 52.1], zoom: 5.6, attributionControl: { compact: true },
-      // kafelki ruchu idą przez nasz serwer i wymagają zalogowania
+      // traffic tiles go through our server and need auth
       transformRequest: (url) => (url.includes("/map/traffic/") ? { url, headers: { Authorization: pb.authStore.token } } : undefined),
     })
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right")
     m.on("styleimagemissing", (e) => { if (e.id in POI_LABELS) m.addImage(e.id, signImage(e.id as POIKind), { pixelRatio: 2 }) })
-    // stuknięcie w znak → co to i na którym kilometrze
+    // tap on a sign → what it is and at which km
     m.on("click", "poi", (e) => {
       const f = e.features?.[0]
       if (!f) return
@@ -90,10 +91,10 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
       el.innerHTML = `<b>${POI_LABELS[pr.kind]}</b><br><span class="mono">km ${pr.km}${pr.maxspeed ? ` · ${esc(String(pr.maxspeed))} km/h` : ""}</span>`
       const popup = new maplibregl.Popup({ closeButton: false, offset: 14 }).setLngLat([lon, lat])
       if (pr.kind === "signal") {
-        // światła z mapy: na tym skrzyżowaniu zawsze czerwone / zawsze zielone / jak wyjdzie
+        // lights from the map: always red / always green / random at this junction
         const row = document.createElement("div")
         row.className = "popup-buttons"
-        for (const [label, v] of [["czerwone 30 s", 30], ["60 s", 60], ["90 s", 90], ["zielone", 0], ["losowo", null]] as const) {
+        for (const [label, v] of [[t("czerwone 30 s"), 30], ["60 s", 60], ["90 s", 90], [t("zielone"), 0], [t("losowo"), null]] as const) {
           const b = document.createElement("button")
           b.className = "small"
           b.textContent = label
@@ -108,11 +109,11 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     m.on("mouseleave", "poi", () => { m.getCanvas().style.cursor = "" })
     m.on("style.load", () => setStyleLoads((x) => x + 1))
 
-    // przytrzymanie palca (telefon) albo prawy klik (komputer) → menu punktu
+    // long press (phone) or right click (desktop) → point menu
     let timer = 0
     let last = 0
     const fire = (ll: maplibregl.LngLat) => {
-      if (Date.now() - last < 800) return // Chrome na Androidzie daje i nasz timer, i contextmenu
+      if (Date.now() - last < 800) return // Chrome on Android fires both our timer and contextmenu
       last = Date.now()
       handlers.current.onLongPress(ll.lat, ll.lng)
     }
@@ -140,7 +141,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     map.current?.setStyle(styleUrl(theme))
   }, [theme])
 
-  // warstwy trasy: obwódka, część do przejechania, część przejechana
+  // route layers: casing, part still to drive, driven part
   useEffect(() => {
     const m = map.current
     if (!m || !styleLoads || m.getSource("route")) return
@@ -154,12 +155,12 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     m.addLayer({ id: "route-casing", type: "line", source: "route", paint: { "line-color": "#000", "line-width": wc, "line-opacity": 0.55 }, layout: round })
     m.addLayer({ id: "route", type: "line", source: "route", paint: { "line-color": cssVar("--accent"), "line-width": w }, layout: round })
     m.addLayer({ id: "route-done", type: "line", source: "route-done", paint: { "line-color": cssVar("--done"), "line-width": w, "line-dasharray": [1, 1.6] }, layout: { "line-join": "round" } })
-    // światła ustawione ręcznie: kolorowy pierścień pod znakiem
+    // lights set by hand: coloured ring under the sign
     m.addLayer({
       id: "rules", type: "circle", source: "rules", minzoom: 9,
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 7, 15, 15], "circle-color": "transparent", "circle-stroke-width": 3, "circle-stroke-color": ["case", [">", ["get", "stop_s"], 0], "#ff4b3a", "#58d36a"] },
     })
-    // znaki: od zoomu 10, bliżej większe; przy dużym zagęszczeniu część się chowa (bez nakładania)
+    // signs: from zoom 10, bigger when closer; when crowded some hide (no overlap)
     m.addLayer({
       id: "poi", type: "symbol", source: "poi", minzoom: 10,
       layout: {
@@ -171,7 +172,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     })
   }, [styleLoads])
 
-  // kolor trasy z akcentu, grubość z ustawień
+  // route colour from the accent, thickness from settings
   useEffect(() => {
     const m = map.current
     if (!m?.getLayer("route")) return
@@ -189,7 +190,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     src?.setData({ type: "FeatureCollection", features: signalRules.map((r) => ({ type: "Feature" as const, properties: { stop_s: r.stop_s }, geometry: { type: "Point" as const, coordinates: [r.lon, r.lat] } })) })
   }, [signalRules, styleLoads])
 
-  // znaki przy trasie
+  // signs along the route
   useEffect(() => {
     const m = map.current
     const src = m?.getSource("poi") as maplibregl.GeoJSONSource | undefined
@@ -200,8 +201,8 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     })
   }, [poi, showPoi, styleLoads])
 
-  // pierwszy błąd kafelka ruchu wyłącza warstwę do kliknięcia w przycisk - bez tego każde ruszenie mapą
-  // to kolejna seria zapytań w TomToma (i w limit)
+  // the first failed traffic tile turns the layer off until the button is clicked - otherwise every map move
+  // is another burst of requests to TomTom (and into the daily limit)
   const [trafficError, setTrafficError] = useState("")
   useEffect(() => {
     const m = map.current
@@ -209,13 +210,13 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     const onError = (ev: maplibregl.ErrorEvent & { sourceId?: string }) => {
       if (ev.sourceId !== "traffic") return
       const status = (ev.error as { status?: number } | undefined)?.status
-      setTrafficError(status ? `HTTP ${status}` : ev.error?.message || "błąd")
+      setTrafficError(status ? `HTTP ${status}` : ev.error?.message || t("błąd"))
     }
     m.on("error", onError)
     return () => { m.off("error", onError) }
   }, [styleLoads])
 
-  // natężenie ruchu (TomTom, jak w Mapach Google) - pod trasą, odświeżane co 2 minuty
+  // traffic (TomTom, like Google Maps) - under the route, refreshed every 2 minutes
   useEffect(() => {
     const m = map.current
     if (!m || !styleLoads) return
@@ -227,14 +228,14 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
       return
     }
     if (!m.getSource("traffic")) {
-      m.addSource("traffic", { type: "raster", tiles: tiles(), tileSize: 256, minzoom: 5, maxzoom: 18, attribution: "ruch © TomTom" })
+      m.addSource("traffic", { type: "raster", tiles: tiles(), tileSize: 256, minzoom: 5, maxzoom: 18, attribution: t("ruch") + " © TomTom" })
       m.addLayer({ id: "traffic", type: "raster", source: "traffic", paint: { "raster-opacity": 0.9 } }, "route-casing")
     }
     const timer = setInterval(() => (m.getSource("traffic") as maplibregl.RasterTileSource | undefined)?.setTiles(tiles()), 120000)
     return () => clearInterval(timer)
   }, [traffic, showTraffic, styleLoads, theme, trafficError])
 
-  // dopasowanie widoku tylko przy nowej linii (nie przy każdym ruchu telefonu)
+  // fit the view only for a new line (not on every phone move)
   useEffect(() => {
     const m = map.current
     if (!m || !line || line.length < 2) return
@@ -244,7 +245,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line])
 
-  // linia + ślad: przejechana część niebieska, reszta pomarańczowa
+  // line + trail: driven part dimmed, the rest in the accent colour
   useEffect(() => {
     const m = map.current
     if (!m || !styleLoads) return
@@ -262,7 +263,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     }
   }, [line, tracking, styleLoads])
 
-  // punkty trasy (A, 1, 2..., B) - można je przeciągać
+  // route points (A, 1, 2..., B) - draggable
   useEffect(() => {
     const m = map.current
     if (!m) return
@@ -277,7 +278,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     })
   }, [points])
 
-  // stacje paliw (z „⛽ stacje”) - stuknięcie dodaje postój 10 min
+  // fuel stations (from the "stations" button) - tap adds a 10 min stop
   useEffect(() => {
     const m = map.current
     stationMarkers.current.forEach((x) => x.remove())
@@ -286,13 +287,13 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
       const el = document.createElement("button")
       el.className = "fuel"
       el.innerHTML = FUEL_SVG
-      el.title = `${st.name} · km ${st.km} – dodaj postój`
-      el.onclick = (e) => { e.stopPropagation(); if (confirm(`postój 10 min: ${st.name} (km ${st.km})?`)) handlers.current.onStation(st) }
+      el.title = `${st.name} · km ${st.km} – ${t("dodaj postój")}`
+      el.onclick = (e) => { e.stopPropagation(); if (confirm(t("postój 10 min: {name} (km {km})?", { name: st.name, km: st.km }))) handlers.current.onStation(st) }
       return new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([st.lon, st.lat]).addTo(m)
     })
   }, [stations])
 
-  // zaznaczone miejsce z przytrzymania
+  // place picked with a long press
   useEffect(() => {
     const m = map.current
     pickMarker.current?.remove()
@@ -304,7 +305,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     pickMarker.current = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([pick.lon, pick.lat]).addTo(m)
   }, [pick])
 
-  // telefony
+  // phones
   useEffect(() => {
     const m = map.current
     if (!m) return
@@ -328,7 +329,7 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     for (const [id, mk] of markers.current) if (!present.has(id)) { mk.remove(); markers.current.delete(id) }
   }, [devices, selected, accent, marker])
 
-  // bez linii mapa jedzie za wybranym telefonem
+  // with no line the map follows the selected phone
   useEffect(() => {
     const d = devices.find((x) => x.id === selected)
     if (d?.position?.lat && !line && map.current) map.current.easeTo({ center: [d.position.lon, d.position.lat], duration: 800 })
@@ -338,17 +339,17 @@ export function MapView({ line, tracking, devices, selected, points, pick, onLon
     <>
       <div ref={div} className="map" />
       <div className="map-buttons">
-        <button title={theme === "dark" ? "jasna mapa" : "ciemna mapa"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
+        <button title={t(theme === "dark" ? "jasna mapa" : "ciemna mapa")} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
         {traffic && (trafficError
-          ? <button title={`korki nie działają (${trafficError}) - kliknij, żeby spróbować jeszcze raz`} className="broken" onClick={() => { setTrafficError(""); setShowTraffic(true) }}><IconTraffic /></button>
-          : <button title="natężenie ruchu" className={showTraffic ? "active" : ""} onClick={() => setShowTraffic(!showTraffic)}><IconTraffic /></button>)}
-        <button title="sygnalizacja i znaki przy trasie" className={showPoi ? "active" : ""} onClick={() => setShowPoi(!showPoi)}><IconSigns /></button>
+          ? <button title={t("korki nie działają ({error}) - kliknij, żeby spróbować jeszcze raz", { error: trafficError })} className="broken" onClick={() => { setTrafficError(""); setShowTraffic(true) }}><IconTraffic /></button>
+          : <button title={t("natężenie ruchu")} className={showTraffic ? "active" : ""} onClick={() => setShowTraffic(!showTraffic)}><IconTraffic /></button>)}
+        <button title={t("sygnalizacja i znaki przy trasie")} className={showPoi ? "active" : ""} onClick={() => setShowPoi(!showPoi)}><IconSigns /></button>
       </div>
     </>
   )
 }
 
-// telefon na mapie: strzałka, autko z góry albo kropka
+// phone on the map: arrow, car from above or a dot
 const MARKERS: Record<MarkerStyle, (col: string) => string> = {
   arrow: (c) => `<path d="M14 2 L24 25 L14 19.5 L4 25 Z" fill="${c}" stroke="#0e0f0c" stroke-width="2" stroke-linejoin="round"/>`,
   car: (c) => `<rect x="8" y="3" width="12" height="22" rx="4" fill="${c}" stroke="#0e0f0c" stroke-width="2"/><rect x="10" y="7" width="8" height="5" rx="1.5" fill="#0e0f0c" opacity=".75"/><rect x="10" y="17" width="8" height="4" rx="1.5" fill="#0e0f0c" opacity=".5"/>`,

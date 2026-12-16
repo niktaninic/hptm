@@ -39,7 +39,7 @@ func parseNets(list string) []*net.IPNet {
 		if _, n, err := net.ParseCIDR(c); err == nil {
 			out = append(out, n)
 		} else {
-			log.Printf("zła sieć %q: %v", c, err)
+			log.Printf("bad network %q: %v", c, err)
 		}
 	}
 	return out
@@ -217,7 +217,7 @@ func registerWeb(se *core.ServeEvent) {
 
 		// panel admina pocketbase tylko z zaufanych sieci, nawet jak reszta wisi w internecie
 		if (p == "/_" || strings.HasPrefix(p, "/_/")) && !policy.adminAllowed(r) {
-			return e.ForbiddenError("panel pocketbase jest dostępny tylko z zaufanej sieci", nil)
+			return e.ForbiddenError(tr(e.Request, "panel pocketbase jest dostępny tylko z zaufanej sieci", "the pocketbase panel is only available from a trusted network"), nil)
 		}
 
 		h := e.Response.Header()
@@ -260,7 +260,7 @@ func hardenSettings(app core.App) {
 	}
 	if changed {
 		if err := app.Save(s); err != nil {
-			log.Println("ustawienia:", err)
+			log.Println("settings:", err)
 		}
 	}
 }

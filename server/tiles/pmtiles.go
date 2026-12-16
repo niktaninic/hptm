@@ -73,7 +73,7 @@ func Open(path string) (*Reader, error) {
 	root, err := r.readDir(r.Header.RootOffset, r.Header.RootLength)
 	if err != nil {
 		f.Close()
-		return nil, fmt.Errorf("katalog główny: %w", err)
+		return nil, fmt.Errorf("root directory: %w", err)
 	}
 	r.root = root
 	return r, nil
@@ -85,10 +85,10 @@ func (r *Reader) Close() error { return r.f.Close() }
 func (r *Reader) readHeader() error {
 	b := make([]byte, headerLen)
 	if _, err := r.f.ReadAt(b, 0); err != nil {
-		return fmt.Errorf("nagłówek: %w", err)
+		return fmt.Errorf("header: %w", err)
 	}
 	if string(b[0:7]) != "PMTiles" || b[7] != 3 {
-		return errors.New("to nie jest PMTiles v3")
+		return errors.New("not a PMTiles v3 file")
 	}
 	le := binary.LittleEndian
 	e7 := func(o int) float64 { return float64(int32(le.Uint32(b[o:]))) / 1e7 }
@@ -105,7 +105,7 @@ func (r *Reader) readHeader() error {
 
 func (r *Reader) readDir(off, length uint64) ([]entry, error) {
 	if length > 64<<20 {
-		return nil, errors.New("za duży katalog")
+		return nil, errors.New("directory too big")
 	}
 	b := make([]byte, length)
 	if _, err := r.f.ReadAt(b, int64(off)); err != nil {
@@ -122,7 +122,7 @@ func (r *Reader) readDir(off, length uint64) ([]entry, error) {
 			return nil, err
 		}
 	default:
-		return nil, fmt.Errorf("nieobsługiwana kompresja katalogów %d", r.Header.InternalCompression)
+		return nil, fmt.Errorf("unsupported directory compression %d", r.Header.InternalCompression)
 	}
 	return parseDir(b)
 }
@@ -132,7 +132,7 @@ func parseDir(b []byte) ([]entry, error) {
 	next := func() (uint64, error) { return binary.ReadUvarint(rd) }
 	n, err := next()
 	if err != nil || n > 1<<24 {
-		return nil, errors.New("zły katalog")
+		return nil, errors.New("bad directory")
 	}
 	es := make([]entry, n)
 	var id uint64
@@ -220,7 +220,7 @@ func (r *Reader) Tile(z uint8, x, y uint32) ([]byte, error) {
 				return nil, nil
 			}
 			if e.length > 16<<20 {
-				return nil, errors.New("za duży kafelek")
+				return nil, errors.New("tile too big")
 			}
 			b := make([]byte, e.length)
 			if _, err := r.f.ReadAt(b, int64(r.Header.DataOffset+e.offset)); err != nil {
@@ -234,7 +234,7 @@ func (r *Reader) Tile(z uint8, x, y uint32) ([]byte, error) {
 		}
 		dir = next
 	}
-	return nil, errors.New("za głęboki katalog")
+	return nil, errors.New("directory too deep")
 }
 
 // ZxyToID - numer kafelka w PMTiles: wszystkie kafelki niższych poziomów + pozycja na krzywej Hilberta.

@@ -1,4 +1,4 @@
-// ikony panelu: kreska 1.75 px, siatka 24 px, kolor z tekstu (currentColor). zamiast emoji - wyglądają tak samo wszędzie.
+// panel icons: 1.75 px stroke, 24 px grid, colour from text (currentColor). instead of emoji - look the same everywhere.
 import type { ReactNode } from "react"
 
 const I = ({ children, size = 18 }: { children: ReactNode; size?: number }) => (

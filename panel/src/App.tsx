@@ -11,8 +11,10 @@ import { POI_LABELS, POI_ORDER, signURL, type POI, type POIKind } from "./signs"
 import {
   IconArrow, IconClock, IconCode, IconCoffee, IconFuel, IconOut, IconPause, IconPhone, IconPlay, IconPlus, IconSave, IconSettings, IconStop, IconSwap, IconTrash, IconX,
 } from "./icons"
+import { lang, locale, setLang, t } from "./i18n"
+import { MapSettings } from "./MapSettings"
 
-// panel deweloperski osobnym kawałkiem - zwykłe otwarcie panelu go nie ściąga
+// dev panel as a separate chunk - opening the normal panel doesn't download it
 const Dev = lazy(() => import("./Dev").then((m) => ({ default: m.Dev })))
 
 export default function App() {
@@ -32,12 +34,12 @@ function Login() {
     <form className="login" onSubmit={async (e) => {
       e.preventDefault()
       setError("")
-      try { await pb.collection("_superusers").authWithPassword(email, password) } catch { setError("zły login albo hasło") }
+      try { await pb.collection("_superusers").authWithPassword(email, password) } catch { setError(t("zły login albo hasło")) }
     }}>
       <Brand />
       <input placeholder="e-mail" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
-      <input placeholder="hasło" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-      <button className="primary block">zaloguj <IconArrow /></button>
+      <input placeholder={t("hasło")} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+      <button className="primary block">{t("zaloguj")} <IconArrow /></button>
       {error && <p className="error">{error}</p>}
     </form>
   )
@@ -62,17 +64,17 @@ function Panel() {
   const [qr, setQr] = useState<{ ask: true } | { image: string; code: string; expires: string; trusted: boolean } | null>(null)
   const [slidersOpen, setSlidersOpen] = useState(false)
   const [pick, setPick] = useState<{ lat: number; lon: number; place: Place | null } | null>(null)
-  const [rides, setRides] = useState<Record<string, RideInfo>>({}) // przebiegi, które jadą telefony (linia + podsumowanie)
+  const [rides, setRides] = useState<Record<string, RideInfo>>({}) // rides the phones are driving (line + summary)
   const [sheet, setSheet] = useState<Sheet>("half")
-  const [startAt, setStartAt] = useState("") // datetime-local; puste = teraz
-  const [stations, setStations] = useState<Station[] | null>(null) // stacje paliw wzdłuż policzonej trasy
-  const [poi, setPoi] = useState<Record<string, { poi: POI[]; counts: Record<string, number> }>>({}) // znaki przy przebiegach
+  const [startAt, setStartAt] = useState("") // datetime-local; empty = now
+  const [stations, setStations] = useState<Station[] | null>(null) // fuel stations along the computed route
+  const [poi, setPoi] = useState<Record<string, { poi: POI[]; counts: Record<string, number> }>>({}) // signs along rides
   const [settingsOpen, setSettingsOpen] = useState(false)
   const prefs = usePrefs()
-  const [signalRules, setSignalRules] = useState<SignalRule[]>([]) // światła kliknięte na mapie
+  const [signalRules, setSignalRules] = useState<SignalRule[]>([]) // lights clicked on the map
   const [greenWave, setGreenWave] = useState(false)
   const [presets, setPresets] = useState<Preset[]>([])
-  const [preset, setPreset] = useState<string | null>(null) // wybrany własny profil
+  const [preset, setPreset] = useState<string | null>(null) // chosen custom profile
   const [recorded, setRecorded] = useState<Recorded[]>([])
   const [convoy, setConvoy] = useState<{ ids: string[]; gap: number } | null>(null)
   const notifyRef = useRef(prefs.notify)
@@ -88,7 +90,7 @@ function Panel() {
 
   const loadSaved = useCallback(() => pb.collection("routes").getFullList<SavedRoute>({ sort: "-updated" }).then(setSaved), [])
 
-  // urządzenia na żywo (realtime PocketBase)
+  // live devices (PocketBase realtime)
   useEffect(() => {
     let alive = true
     pb.collection("devices").getFullList<Device>({ sort: "-last_seen" }).then((l) => alive && setDevices(l))
@@ -106,14 +108,14 @@ function Panel() {
     loadSaved()
     fetchPresets().then(setPresets).catch(() => {})
     fetchRecorded().then(setRecorded).catch(() => {})
-    // co pół minuty odświeżamy „widziane ... temu”
-    const t = setInterval(() => setDevices((l) => [...l]), 30000)
-    return () => { alive = false; clearInterval(t); unsub.then((f) => f()) }
+    // refresh "seen ... ago" every 30 s
+    const timer = setInterval(() => setDevices((l) => [...l]), 30000)
+    return () => { alive = false; clearInterval(timer); unsub.then((f) => f()) }
   }, [loadSaved])
 
   useEffect(() => { if (!selected && devices.length) setSelected(devices[0].id) }, [devices, selected])
 
-  // linia i podsumowanie przebiegu, który jedzie telefon (do śladu i „zostało”)
+  // line and summary of the ride a phone is driving (for the trail and "left")
   const rideIds = devices.flatMap((d) => [d.ride, d.scheduled?.ride ?? ""]).filter(Boolean).join(",")
   useEffect(() => {
     for (const id of rideIds.split(",")) {
@@ -122,21 +124,21 @@ function Panel() {
     }
   }, [rideIds, rides])
 
-  // znaki przy trasie: dla policzonego wyniku albo przebiegu, który jedzie wybrany telefon
+  // signs along the route: for the computed result or the ride the selected phone is driving
   const poiRide = (() => {
     const d = devices.find((x) => x.id === selected)
     return result?.id ?? (d && (d.state === "driving" || d.state === "paused") ? d.ride : "") ?? ""
   })()
   useEffect(() => {
     if (!poiRide || poi[poiRide] || !profiles?.features?.poi) return
-    setPoi((m) => ({ ...m, [poiRide]: { poi: [], counts: {} } })) // jedno zapytanie na przebieg
+    setPoi((m) => ({ ...m, [poiRide]: { poi: [], counts: {} } })) // one request per ride
     fetchPOI(poiRide).then((r) => setPoi((m) => ({ ...m, [poiRide]: { poi: r.poi ?? [], counts: r.counts ?? {} } }))).catch(() => {})
   }, [poiRide, poi, profiles])
 
   const updateField = (i: number, p: Partial<PointField>) => { setPoints((l) => l.map((x, j) => (j === i ? { ...x, ...p } : x))); setResult(null) }
   const request = (list = points) => {
     const pl = list.map((p) => p.place)
-    if (pl.some((x) => !x)) { setNotice("wybierz miejsce dla każdego punktu (enter → z listy)"); return null }
+    if (pl.some((x) => !x)) { setNotice(t("wybierz miejsce dla każdego punktu (enter → z listy)")); return null }
     const departure = startAt ? new Date(startAt).toISOString() : undefined
     return {
       points: pl as Place[], profile, classes: Object.keys(classes).length ? classes : undefined, loop, round_trip: roundTrip, departure,
@@ -152,7 +154,7 @@ function Panel() {
       setTimeout(() => document.querySelector(".result")?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 300)
     })
   }
-  /** nowy punkt pośredni na swoje miejsce wzdłuż policzonej trasy (bez trasy - przed celem). */
+  /** new via point in its place along the computed route (no route yet - before the destination). */
   const withVia = (list: PointField[], place: Place) => {
     const f = newField(place)
     const vias = list.slice(1, -1).filter((x) => x.place)
@@ -161,7 +163,7 @@ function Panel() {
     const sorted = [...vias, f].sort((a, b) => along(line, a.place!) - along(line, b.place!))
     return [list[0], ...sorted, list[list.length - 1]]
   }
-  /** postój na stacji: dopisz i od razu przelicz. */
+  /** stop at a station: add it and recompute right away. */
   const addStation = (st: Station, minutes = 10, kind = "fuel") => {
     const next = withVia(points, { name: `${STOP_ICONS[kind]} ${st.name}`, description: `km ${st.km}`, lat: st.lat, lon: st.lon, stop_s: minutes * 60, kind })
     setPoints(next)
@@ -171,10 +173,10 @@ function Panel() {
     if (!result) return [] as Station[]
     const st = stations ?? await fetchStations(result.id)
     setStations(st)
-    if (!st.length) setNotice("brak stacji przy tej trasie")
+    if (!st.length) setNotice(t("brak stacji przy tej trasie"))
     return st
   }
-  /** przerwy co ~2 h jazdy - na stacjach najbliżej tych miejsc (15 min). */
+  /** breaks every ~2 h of driving - at the stations nearest those spots (15 min). */
   const addBreaks = () => safely(async () => {
     if (!result) return
     const st = await loadStations()
@@ -183,25 +185,25 @@ function Panel() {
     const taken = points.slice(1, -1).filter((p) => p.place?.stop_s).map((p) => along(line, p.place!) / 1000)
     let next = points
     let added = 0
-    for (let t = 7200; t < D - 1800; t += 7200) {
-      const target = (t / D) * L / 1000
+    for (let sec = 7200; sec < D - 1800; sec += 7200) {
+      const target = (sec / D) * L / 1000
       if (taken.some((k) => Math.abs(k - target) < 25)) continue
       const best = st.filter((x) => Math.abs(x.km - target) < 30).sort((a, b) => Math.abs(a.km - target) - Math.abs(b.km - target))[0]
       if (!best) continue
       next = withVia(next, { name: `☕ ${best.name}`, description: `km ${best.km}`, lat: best.lat, lon: best.lon, stop_s: 900, kind: "break" })
       added++
     }
-    if (!added) { setNotice(D < 9000 ? "trasa krótsza niż ~2,5 h - przerwa niepotrzebna" : "nie znalazłem stacji w miejscach przerw"); return }
+    if (!added) { setNotice(t(D < 9000 ? "trasa krótsza niż ~2,5 h - przerwa niepotrzebna" : "nie znalazłem stacji w miejscach przerw")); return }
     setPoints(next)
     compute(next)
   })
-  // światło z mapy: null = znowu losowo; zmiana od razu przelicza trasę, jeśli była policzona
+  // light from the map: null = random again; the route needs recomputing after a change
   const onSignal = (lat: number, lon: number, stopS: number | null) => {
     const rest = signalRules.filter((r) => Math.abs(r.lat - lat) > 1e-6 || Math.abs(r.lon - lon) > 1e-6)
     setSignalRules(stopS === null ? rest : [...rest, { lat, lon, stop_s: stopS }])
-    setNotice(stopS === null ? "światło znowu losowe - przelicz trasę" : stopS ? `tu zawsze czerwone ${stopS} s - przelicz trasę` : "tu zawsze zielone - przelicz trasę")
+    setNotice(stopS === null ? t("światło znowu losowe - przelicz trasę") : stopS ? t("tu zawsze czerwone {s} s - przelicz trasę", { s: stopS }) : t("tu zawsze zielone - przelicz trasę"))
   }
-  // konwój: każdy telefon dostaje swój przebieg (inne ziarno = inne wahania), kolejne ruszają co `gap` sekund
+  // convoy: every phone gets its own ride (different seed = different wobble), each one starts `gap` seconds after the previous
   const runConvoy = (ids: string[], gap: number) => safely(async () => {
     const r = request()
     if (!r || !result) return
@@ -213,14 +215,14 @@ function Panel() {
       if (at.getTime() <= Date.now() + 5000) await sendCommand(ids[i], { action: "drive", ride: ride.id })
       else await schedule(ids[i], { ride: ride.id, at: at.toISOString() })
     }
-    setNotice(`konwój: ${ids.length} telefony, co ${gap} s`)
+    setNotice(t("konwój: {n} telefony, co {gap} s", { n: ids.length, gap }))
     setConvoy(null)
   })
   const command = (c: Command) => dev && safely(() => sendCommand(dev.id, c).then(() => {}))
   const devRide = dev?.ride ? rides[dev.ride] : undefined
   const active = dev && (dev.state === "driving" || dev.state === "paused")
 
-  // punkt z mapy (przytrzymanie) → nazwa z geokodera
+  // point from the map (long press) → name from the geocoder
   const onLongPress = (lat: number, lon: number) => {
     setPick({ lat, lon, place: null })
     reverse(lat, lon).then((place) => setPick((p) => (p && p.lat === lat && p.lon === lon ? { ...p, place } : p))).catch(() => {})
@@ -233,7 +235,7 @@ function Panel() {
       if (where === "from") return [f, ...l.slice(1)]
       if (where === "to") return [...l.slice(0, -1), f]
       if (where === "stop") return withVia(l, { ...place, name: `⏸ ${place.name}`, stop_s: 300, kind: "stop" })
-      // „przez”: w pierwsze puste pole pośrednie, a jak nie ma - na swoje miejsce na trasie
+      // "via": into the first empty via field, or else into its place along the route
       const empty = l.findIndex((x, i) => i > 0 && i < l.length - 1 && !x.place)
       if (empty > 0) return l.map((x, i) => (i === empty ? f : x))
       return withVia(l, place)
@@ -245,7 +247,7 @@ function Panel() {
     updateField(i, { place: { name: `${lat.toFixed(5)}, ${lon.toFixed(5)}`, lat, lon }, text: "…", suggestions: [] })
     reverse(lat, lon).then((place) => updateField(i, { place, text: place.name })).catch(() => updateField(i, { text: `${lat.toFixed(5)}, ${lon.toFixed(5)}` }))
   }
-  // pinezki tylko przy zmianie punktów - inaczej przeciąganie przerywałoby każde odświeżenie telefonu
+  // pins only change with the points - otherwise every phone update would interrupt dragging
   const mapPoints = useMemo<MapPoint[]>(() => points.flatMap((p, i) => (p.place ? [{ index: i, place: p.place, label: i === 0 ? "A" : i === points.length - 1 ? "B" : String(i) }] : [])), [points])
 
   const shownPoi = poi[poiRide]
@@ -257,19 +259,19 @@ function Panel() {
         <header>
           <Brand />
           <span className="header-buttons">
-            <button className={"ghost small" + (settingsOpen ? " active" : "")} title="Ustawienia" onClick={() => setSettingsOpen(!settingsOpen)}><IconSettings /></button>
-            <button className="ghost small" title="panel deweloperski" onClick={() => { location.hash = "dev" }}><IconCode /></button>
-            <button className="ghost small" title="Wyloguj" onClick={() => pb.authStore.clear()}><IconOut /></button>
+            <button className={"ghost small" + (settingsOpen ? " active" : "")} title={t("ustawienia")} onClick={() => setSettingsOpen(!settingsOpen)}><IconSettings /></button>
+            <button className="ghost small" title={t("panel deweloperski")} onClick={() => { location.hash = "dev" }}><IconCode /></button>
+            <button className="ghost small" title={t("wyloguj")} onClick={() => pb.authStore.clear()}><IconOut /></button>
           </span>
         </header>
         {settingsOpen && <Settings prefs={prefs} traffic={!!profiles?.features?.traffic} />}
         {notice && <p className="notice" onClick={() => setNotice("")}><span>{notice}</span><IconX /></p>}
 
         <section>
-          <h2><span className="no">01</span> urządzenia <span className="grow" />
-            <button className="small" onClick={() => setQr({ ask: true })}><IconPlus /> dodaj</button>
+          <h2><span className="no">01</span> {t("urządzenia")} <span className="grow" />
+            <button className="small" onClick={() => setQr({ ask: true })}><IconPlus /> {t("dodaj")}</button>
           </h2>
-          {devices.length === 0 && <p className="muted">brak - dodaj telefon kodem QR.</p>}
+          {devices.length === 0 && <p className="muted">{t("brak - dodaj telefon kodem QR.")}</p>}
           {devices.map((x) => {
             const moving = x.position && x.state !== "waiting" && x.state !== "stopped"
             return (
@@ -281,9 +283,9 @@ function Panel() {
                   {moving ? `${Math.round(x.position!.v * 3.6)} km/h · ${Math.round(x.position!.progress * 100)}% · ×${x.position!.rate} · ` : ""}
                   {ago(x.last_seen)}
                   {" · "}
-                  <button className="link" title="mój: widzi wszystko jak panel · cudzy: tylko swoje trasy, profile i przebiegi"
+                  <button className="link" title={t("mój: widzi wszystko jak panel · cudzy: tylko swoje trasy, profile i przebiegi")}
                     onClick={(e) => { e.stopPropagation(); safely(async () => { await pb.collection("devices").update(x.id, { trusted: !x.trusted }) }) }}>
-                    {x.trusted ? "mój" : "cudzy"}
+                    {x.trusted ? t("mój") : t("cudzy")}
                   </button>
                 </span>
               </div>
@@ -292,32 +294,32 @@ function Panel() {
           {dev?.scheduled && (
             <div className="scheduled">
               <IconClock />
-              <span>rusza {when(new Date(dev.scheduled.at))}{rides[dev.scheduled.ride] ? ` · ${rides[dev.scheduled.ride].name}` : ""}</span>
-              <button className="small" onClick={() => safely(async () => { await cancelSchedule(dev.id) })}>anuluj</button>
+              <span>{t("rusza")} {when(new Date(dev.scheduled.at))}{rides[dev.scheduled.ride] ? ` · ${rides[dev.scheduled.ride].name}` : ""}</span>
+              <button className="small" onClick={() => safely(async () => { await cancelSchedule(dev.id) })}>{t("anuluj")}</button>
             </div>
           )}
           {dev && active && devRide && <RideCard dev={dev} ride={devRide} onSeek={(fromS) => command({ action: "drive", ride: dev.ride, from_s: fromS, rate: dev.position?.rate })} />}
           {dev && (
             <div className="controls">
               <span className="seg">
-                <button title="Pauza" onClick={() => command({ action: "pause" })}><IconPause /></button>
-                <button title="Wznów" onClick={() => command({ action: "resume" })}><IconPlay /></button>
-                <button title="Stop" onClick={() => command({ action: "stop" })}><IconStop /></button>
+                <button title={t("pauza")} onClick={() => command({ action: "pause" })}><IconPause /></button>
+                <button title={t("wznów")} onClick={() => command({ action: "resume" })}><IconPlay /></button>
+                <button title={t("stop")} onClick={() => command({ action: "stop" })}><IconStop /></button>
               </span>
               <span className="seg">
                 {[1, 2, 5, 10].map((r) => <button key={r} className={"mono" + (active && dev.position?.rate === r ? " active" : "")} onClick={() => command({ action: "rate", rate: r })}>×{r}</button>)}
               </span>
               <span className="spacer" />
-              <button className="ghost small danger" title="usuń urządzenie" onClick={() => {
-                if (confirm(`usunąć „${dev.name}”? telefon trzeba będzie sparować od nowa.`)) safely(async () => { await pb.collection("devices").delete(dev.id); setSelected(null) })
+              <button className="ghost small danger" title={t("usuń urządzenie")} onClick={() => {
+                if (confirm(t("usunąć „{name}”? telefon trzeba będzie sparować od nowa.", { name: dev.name }))) safely(async () => { await pb.collection("devices").delete(dev.id); setSelected(null) })
               }}><IconTrash /></button>
             </div>
           )}
         </section>
 
         <section>
-          <h2><span className="no">02</span> trasa <span className="grow" />
-            <button className="ghost small" title="zamień kierunek" onClick={() => { setPoints((l) => [...l].reverse()); setResult(null) }}><IconSwap /></button>
+          <h2><span className="no">02</span> {t("trasa")} <span className="grow" />
+            <button className="ghost small" title={t("zamień kierunek")} onClick={() => { setPoints((l) => [...l].reverse()); setResult(null) }}><IconSwap /></button>
           </h2>
           <div className="roadbook">
             {points.map((p, i) => {
@@ -327,24 +329,24 @@ function Panel() {
                   <span className="mark">{i === 0 ? "A" : i === points.length - 1 ? "B" : i}</span>
                   <div className="row">
                     <input
-                      placeholder={i === 0 ? "Skąd" : i === points.length - 1 ? "Dokąd" : "Przez"}
+                      placeholder={t(i === 0 ? "Skąd" : i === points.length - 1 ? "Dokąd" : "Przez")}
                       value={p.text}
                       className={p.place ? "ok" : ""}
                       onChange={(e) => updateField(i, { text: e.target.value, place: null })}
                       onKeyDown={(e) => { if (e.key === "Enter") safely(async () => {
                         const res = await search(p.text)
-                        if (!res.length) setNotice(`nic nie znalazłem dla „${p.text}”`)
+                        if (!res.length) setNotice(t("nic nie znalazłem dla „{q}”", { q: p.text }))
                         updateField(i, { suggestions: res })
                       }) }}
                     />
-                    {!end && <button className="ghost small" title="usuń punkt" onClick={() => { setPoints((l) => l.filter((_, j) => j !== i)); setResult(null) }}><IconX /></button>}
+                    {!end && <button className="ghost small" title={t("usuń punkt")} onClick={() => { setPoints((l) => l.filter((_, j) => j !== i)); setResult(null) }}><IconX /></button>}
                   </div>
                   {!end && p.place && (
                     <div className="stop-row">
-                      {p.place.kind === "fuel" ? <IconFuel /> : p.place.kind === "break" ? <IconCoffee /> : <IconPause />} postój
+                      {p.place.kind === "fuel" ? <IconFuel /> : p.place.kind === "break" ? <IconCoffee /> : <IconPause />} {t("postój")}
                       <input type="number" min={0} max={720} value={Math.round((p.place.stop_s ?? 0) / 60)}
                         onChange={(e) => updateField(i, { place: { ...p.place!, stop_s: Math.max(0, +e.target.value) * 60, kind: p.place!.kind ?? "stop" } })} />
-                      min
+                      {t("min")}
                     </div>
                   )}
                   {p.suggestions.map((m, k) => (
@@ -357,10 +359,10 @@ function Panel() {
             })}
           </div>
           <div className="buttons">
-            <button className="small" onClick={() => { setPoints((l) => [...l.slice(0, -1), newField(), l[l.length - 1]]); setResult(null) }}><IconPlus /> punkt po drodze</button>
+            <button className="small" onClick={() => { setPoints((l) => [...l.slice(0, -1), newField(), l[l.length - 1]]); setResult(null) }}><IconPlus /> {t("punkt po drodze")}</button>
           </div>
 
-          <h2 style={{ marginTop: 18 }}>styl jazdy <span className="grow" /></h2>
+          <h2 style={{ marginTop: 18 }}>{t("styl jazdy")} <span className="grow" /></h2>
           <div className="seg wide">
             {Object.entries(PROFILE_LABELS).map(([n, label]) => (
               <button key={n} className={profile === n && !preset ? "active" : ""} onClick={() => { setProfile(n); setClasses({}); setPreset(null); setResult(null) }}>{label}</button>
@@ -371,20 +373,20 @@ function Panel() {
               {presets.map((pr) => (
                 <span key={pr.id} className={"preset" + (preset === pr.id ? " active" : "")}>
                   <button className="small" onClick={() => { setProfile(pr.base); setClasses(pr.classes ?? {}); setPreset(pr.id); setResult(null) }}>{pr.name}</button>
-                  <button className="ghost small" title="usuń profil" onClick={() => { if (confirm(`wywalić profil „${pr.name}”?`)) safely(async () => { await pb.collection("presets").delete(pr.id); setPresets(await fetchPresets()); if (preset === pr.id) setPreset(null) }) }}><IconX /></button>
+                  <button className="ghost small" title={t("usuń profil")} onClick={() => { if (confirm(t("wywalić profil „{name}”?", { name: pr.name }))) safely(async () => { await pb.collection("presets").delete(pr.id); setPresets(await fetchPresets()); if (preset === pr.id) setPreset(null) }) }}><IconX /></button>
                 </span>
               ))}
             </div>
           )}
-          <button className="link" onClick={() => setSlidersOpen(!slidersOpen)}>{slidersOpen ? "▾" : "▸"} prędkości na drogach{Object.keys(classes).length ? " (zmienione)" : ""}</button>
+          <button className="link" onClick={() => setSlidersOpen(!slidersOpen)}>{slidersOpen ? "▾" : "▸"} {t("prędkości na drogach")}{Object.keys(classes).length ? ` (${t("zmienione")})` : ""}</button>
           {slidersOpen && Object.keys(classes).length > 0 && (
             <button className="small" onClick={() => {
-              const name = prompt("nazwa profilu", `mój ${PROFILE_LABELS[profile] ?? profile}`)
+              const name = prompt(t("nazwa profilu"), t("mój {profile}", { profile: PROFILE_LABELS[profile] ?? profile }))
               if (name) safely(async () => {
                 const pr = await pb.collection("presets").create<Preset>({ name, base: profile, classes })
-                setPresets(await fetchPresets()); setPreset(pr.id); setNotice(`zapisane jako „${name}”`)
+                setPresets(await fetchPresets()); setPreset(pr.id); setNotice(t("zapisane jako „{name}”", { name }))
               })
-            }}><IconSave /> zapisz jako profil</button>
+            }}><IconSave /> {t("zapisz jako profil")}</button>
           )}
           {slidersOpen && profiles?.classes.map((k) => {
             const r = classes[k] ?? base[k]
@@ -401,29 +403,29 @@ function Panel() {
             )
           })}
           <div className="opts">
-            <label><input type="checkbox" checked={roundTrip} onChange={(e) => { setRoundTrip(e.target.checked); if (e.target.checked) setLoop(false); setResult(null) }} /> tam i z powrotem</label>
-            <label><input type="checkbox" checked={loop} onChange={(e) => { setLoop(e.target.checked); if (e.target.checked) setRoundTrip(false); setResult(null) }} /> w kółko</label>
-            <label title="po zielonym kolejne światła w ciągu ~2 km prawie zawsze też zielone"><input type="checkbox" checked={greenWave} onChange={(e) => { setGreenWave(e.target.checked); setResult(null) }} /> zielona fala</label>
+            <label><input type="checkbox" checked={roundTrip} onChange={(e) => { setRoundTrip(e.target.checked); if (e.target.checked) setLoop(false); setResult(null) }} /> {t("tam i z powrotem")}</label>
+            <label><input type="checkbox" checked={loop} onChange={(e) => { setLoop(e.target.checked); if (e.target.checked) setRoundTrip(false); setResult(null) }} /> {t("w kółko")}</label>
+            <label title={t("po zielonym kolejne światła w ciągu ~2 km prawie zawsze też zielone")}><input type="checkbox" checked={greenWave} onChange={(e) => { setGreenWave(e.target.checked); setResult(null) }} /> {t("zielona fala")}</label>
           </div>
           {signalRules.length > 0 && (
             <div className="rules muted">
-              światła z mapy: {signalRules.filter((r) => r.stop_s > 0).length} czerwone, {signalRules.filter((r) => !r.stop_s).length} zielone
-              <button className="link" onClick={() => { setSignalRules([]); setResult(null) }}>wyczyść</button>
+              {t("światła z mapy: {red} czerwone, {green} zielone", { red: signalRules.filter((r) => r.stop_s > 0).length, green: signalRules.filter((r) => !r.stop_s).length })}
+              <button className="link" onClick={() => { setSignalRules([]); setResult(null) }}>{t("wyczyść")}</button>
             </div>
           )}
           <div className="start-at">
-            <span>start</span>
+            <span>{t("start")}</span>
             <input type="datetime-local" value={startAt} onChange={(e) => { setStartAt(e.target.value); setResult(null) }} />
-            {startAt ? <button className="small" onClick={() => { setStartAt(""); setResult(null) }}>teraz</button> : <span className="muted">teraz</span>}
+            {startAt ? <button className="small" onClick={() => { setStartAt(""); setResult(null) }}>{t("teraz")}</button> : <span className="muted">{t("teraz")}</span>}
           </div>
           <div className="actions">
-            <button className="primary block" disabled={busy} onClick={() => { setStations(null); compute() }}>{busy ? "liczę..." : "policz trasę"} <IconArrow /></button>
-            <button disabled={busy} title="zapisz trasę" onClick={() => {
+            <button className="primary block" disabled={busy} onClick={() => { setStations(null); compute() }}>{busy ? t("liczę...") : t("policz trasę")} <IconArrow /></button>
+            <button disabled={busy} title={t("zapisz trasę")} onClick={() => {
               const r = request(); if (!r) return
-              const name = prompt("nazwa trasy", points.map((p) => p.text).join(" → "))
+              const name = prompt(t("nazwa trasy"), points.map((p) => p.text).join(" → "))
               if (name) safely(async () => {
                 await pb.collection("routes").create({ name, points: r.points, settings: { profile, classes: r.classes ?? null, loop, round_trip: roundTrip } })
-                await loadSaved(); setNotice(`zapisano „${name}”`)
+                await loadSaved(); setNotice(t("zapisano „{name}”", { name }))
               })
             }}><IconSave /></button>
           </div>
@@ -431,29 +433,29 @@ function Panel() {
             <div className="result">
               <div className="title">{result.name}</div>
               <div className="sheet">
-                <div><span>dystans</span><b>{km(result.summary.length_m)}</b></div>
-                <div><span>czas</span><b>{duration(result.summary.duration_s)}</b></div>
-                <div><span>średnio</span><b>{Math.round(result.summary.avg_kmh)}</b></div>
-                <div><span>max</span><b>{Math.round(result.summary.vmax_kmh)}</b></div>
+                <div><span>{t("dystans")}</span><b>{km(result.summary.length_m)}</b></div>
+                <div><span>{t("czas")}</span><b>{duration(result.summary.duration_s)}</b></div>
+                <div><span>{t("średnio")}</span><b>{Math.round(result.summary.avg_kmh)}</b></div>
+                <div><span>{t("max")}</span><b>{Math.round(result.summary.vmax_kmh)}</b></div>
               </div>
               <div className="facts">
-                <span>ruch <b>{trafficLabel(result.summary.traffic ?? 0)}</b>{result.live ? " · TomTom na żywo" : ""}</span>
-                <span>wyprzedzeń <b>{result.summary.overtakes ?? 0}</b></span>
-                <span>postojów <b>{result.summary.stops}</b></span>
-                <span>źródło <b>{result.summary.source}</b></span>
+                <span>{t("ruch")} <b>{trafficLabel(result.summary.traffic ?? 0)}</b>{result.live ? ` · ${t("TomTom na żywo")}` : ""}</span>
+                <span>{t("wyprzedzeń")} <b>{result.summary.overtakes ?? 0}</b></span>
+                <span>{t("postojów")} <b>{result.summary.stops}</b></span>
+                <span>{t("źródło")} <b>{result.summary.source}</b></span>
               </div>
               {result.speed && result.speed.length > 1 && <SpeedChart data={result.speed} />}
               {shownPoi && Object.keys(shownPoi.counts).length > 0 && <SignCounts counts={shownPoi.counts} />}
               <div className="buttons">
-                <button className="small" disabled={busy} onClick={() => safely(async () => { await loadStations() })}><IconFuel /> stacje</button>
-                <button className="small" disabled={busy} onClick={addBreaks}><IconCoffee /> przerwy co 2 h</button>
+                <button className="small" disabled={busy} onClick={() => safely(async () => { await loadStations() })}><IconFuel /> {t("stacje")}</button>
+                <button className="small" disabled={busy} onClick={addBreaks}><IconCoffee /> {t("przerwy co 2 h")}</button>
               </div>
               {stations && stations.length > 0 && (
                 <div className="stations">
                   {stations.map((st, k) => (
                     <div key={k} className="station">
                       <span className="km">km {st.km}</span>
-                      <span>{st.name}{st.off > 120 ? <small className="muted"> · {st.off} m od trasy</small> : null}</span>
+                      <span>{st.name}{st.off > 120 ? <small className="muted"> · {t("{m} m od trasy", { m: st.off })}</small> : null}</span>
                       <button className="small" disabled={busy} onClick={() => addStation(st)}>+10 min</button>
                     </div>
                   ))}
@@ -462,27 +464,27 @@ function Panel() {
               {(() => {
                 const at = result.departure ? new Date(result.departure) : null
                 const later = at && at.getTime() > Date.now() + 60000
-                if (!dev) return <button className="primary block" disabled>wybierz urządzenie</button>
+                if (!dev) return <button className="primary block" disabled>{t("wybierz urządzenie")}</button>
                 return later
                   ? <button className="primary block" disabled={busy} onClick={() => safely(async () => {
                       await schedule(dev.id, { ride: result.id, at: at!.toISOString() })
-                      setNotice(`„${dev.name}” ruszy ${when(at!)}`)
-                    })}><span><IconClock /></span>zaplanuj · {dev.name} · {when(at!)}<IconArrow /></button>
+                      setNotice(t("„{name}” ruszy {when}", { name: dev.name, when: when(at!) }))
+                    })}><span><IconClock /></span>{t("zaplanuj")} · {dev.name} · {when(at!)}<IconArrow /></button>
                   : <button className="primary block" disabled={busy} onClick={() => safely(async () => {
                       await sendCommand(dev.id, { action: "drive", ride: result.id })
-                      setNotice(`wysłano do „${dev.name}”`)
-                    })}><span style={{ display: "flex", gap: 8, alignItems: "center" }}><IconPhone /> jedź · {dev.name}</span><IconArrow /></button>
+                      setNotice(t("wysłano do „{name}”", { name: dev.name }))
+                    })}><span style={{ display: "flex", gap: 8, alignItems: "center" }}><IconPhone /> {t("jedź")} · {dev.name}</span><IconArrow /></button>
               })()}
-              {devices.length > 1 && !convoy && <button className="small" onClick={() => setConvoy({ ids: devices.map((d) => d.id), gap: 30 })}>konwój – kilka telefonów naraz</button>}
+              {devices.length > 1 && !convoy && <button className="small" onClick={() => setConvoy({ ids: devices.map((d) => d.id), gap: 30 })}>{t("konwój – kilka telefonów naraz")}</button>}
               {convoy && (
                 <div className="convoy">
                   {devices.map((d) => (
                     <label key={d.id}><input type="checkbox" checked={convoy.ids.includes(d.id)} onChange={(e) => setConvoy({ ...convoy, ids: e.target.checked ? [...convoy.ids, d.id] : convoy.ids.filter((x) => x !== d.id) })} /> {d.name || d.model}</label>
                   ))}
-                  <label>odstęp <input type="number" min={0} max={3600} value={convoy.gap} onChange={(e) => setConvoy({ ...convoy, gap: Math.max(0, +e.target.value) })} /> s</label>
+                  <label>{t("odstęp")} <input type="number" min={0} max={3600} value={convoy.gap} onChange={(e) => setConvoy({ ...convoy, gap: Math.max(0, +e.target.value) })} /> s</label>
                   <div className="buttons">
-                    <button className="primary" disabled={busy || convoy.ids.length < 2} onClick={() => runConvoy(devices.map((d) => d.id).filter((id) => convoy.ids.includes(id)), convoy.gap)}>jedziemy ({convoy.ids.length})</button>
-                    <button className="small" onClick={() => setConvoy(null)}>anuluj</button>
+                    <button className="primary" disabled={busy || convoy.ids.length < 2} onClick={() => runConvoy(devices.map((d) => d.id).filter((id) => convoy.ids.includes(id)), convoy.gap)}>{t("jedziemy")} ({convoy.ids.length})</button>
+                    <button className="small" onClick={() => setConvoy(null)}>{t("anuluj")}</button>
                   </div>
                 </div>
               )}
@@ -496,30 +498,30 @@ function Panel() {
         <section>
           {recorded.length > 0 && (
             <>
-              <h2><span className="no">03</span> nagrane jazdy <span className="grow" /></h2>
+              <h2><span className="no">03</span> {t("nagrane jazdy")} <span className="grow" /></h2>
               {recorded.map((r) => (
                 <div key={r.id} className="saved">
                   <span onClick={() => fetchRideInfo(r.id).then((i) => setResult({ id: r.id, name: i.name, summary: i.summary, line: i.line, speed: i.speed }))}>
                     <span className="n">{r.name}</span> <small className="muted mono">· {km(r.summary.length_m)} · {duration(r.summary.duration_s)}</small>
                   </span>
                   <span>
-                    {dev && <button className="small" title={`odtwórz na „${dev.name}”`} onClick={() => safely(async () => { await sendCommand(dev.id, { action: "drive", ride: r.id }); setNotice(`odtwarzam „${r.name}” na „${dev.name}”`) })}><IconPlay /></button>}
-                    <button className="ghost small" title="usuń" onClick={() => { if (confirm(`wywalić nagranie „${r.name}”?`)) safely(async () => { await pb.collection("rides").delete(r.id); setRecorded(await fetchRecorded()) }) }}><IconTrash /></button>
+                    {dev && <button className="small" title={t("odtwórz na „{name}”", { name: dev.name })} onClick={() => safely(async () => { await sendCommand(dev.id, { action: "drive", ride: r.id }); setNotice(t("odtwarzam „{ride}” na „{name}”", { ride: r.name, name: dev.name })) })}><IconPlay /></button>}
+                    <button className="ghost small" title={t("usuń")} onClick={() => { if (confirm(t("wywalić nagranie „{name}”?", { name: r.name }))) safely(async () => { await pb.collection("rides").delete(r.id); setRecorded(await fetchRecorded()) }) }}><IconTrash /></button>
                   </span>
                 </div>
               ))}
             </>
           )}
-          <h2 style={{ marginTop: recorded.length ? 18 : 0 }}><span className="no">{recorded.length ? "04" : "03"}</span> zapisane <span className="grow" /></h2>
-          {saved.length === 0 && <p className="muted">brak - policz trasę i zapisz ją przyciskiem obok „Policz”.</p>}
-          {saved.map((t) => (
-            <div key={t.id} className="saved" onClick={() => {
-              setPoints(t.points.map((m) => newField(m)))
-              setProfile(t.settings?.profile ?? "normal"); setClasses(t.settings?.classes ?? {})
-              setLoop(!!t.settings?.loop); setRoundTrip(!!t.settings?.round_trip); setResult(null)
+          <h2 style={{ marginTop: recorded.length ? 18 : 0 }}><span className="no">{recorded.length ? "04" : "03"}</span> {t("zapisane")} <span className="grow" /></h2>
+          {saved.length === 0 && <p className="muted">{t("brak - policz trasę i zapisz ją przyciskiem obok „Policz”.")}</p>}
+          {saved.map((route) => (
+            <div key={route.id} className="saved" onClick={() => {
+              setPoints(route.points.map((m) => newField(m)))
+              setProfile(route.settings?.profile ?? "normal"); setClasses(route.settings?.classes ?? {})
+              setLoop(!!route.settings?.loop); setRoundTrip(!!route.settings?.round_trip); setResult(null)
             }}>
-              <span><span className="n">{t.name}</span> <small className="muted">· {PROFILE_LABELS[t.settings?.profile] ?? t.settings?.profile}</small></span>
-              <button className="ghost small" title="Usuń" onClick={(e) => { e.stopPropagation(); if (confirm(`usunąć „${t.name}”?`)) safely(async () => { await pb.collection("routes").delete(t.id); await loadSaved() }) }}><IconTrash /></button>
+              <span><span className="n">{route.name}</span> <small className="muted">· {PROFILE_LABELS[route.settings?.profile] ?? route.settings?.profile}</small></span>
+              <button className="ghost small" title={t("usuń")} onClick={(e) => { e.stopPropagation(); if (confirm(t("usunąć „{name}”?", { name: route.name }))) safely(async () => { await pb.collection("routes").delete(route.id); await loadSaved() }) }}><IconTrash /></button>
             </div>
           ))}
         </section>
@@ -548,10 +550,10 @@ function Panel() {
           <div className="pick-menu">
             <div className="pick-name">{pick.place ? pick.place.name : "…"}</div>
             <div className="buttons">
-              <button className="small" onClick={() => usePick("from")}>A · skąd</button>
-              <button className="small" onClick={() => usePick("via")}>przez</button>
-              <button className="small" onClick={() => usePick("to")}>B · dokąd</button>
-              <button className="small" onClick={() => usePick("stop")}><IconPause /> postój</button>
+              <button className="small" onClick={() => usePick("from")}>A · {t("skąd")}</button>
+              <button className="small" onClick={() => usePick("via")}>{t("przez")}</button>
+              <button className="small" onClick={() => usePick("to")}>B · {t("dokąd")}</button>
+              <button className="small" onClick={() => usePick("stop")}><IconPause /> {t("postój")}</button>
               <button className="ghost small" onClick={() => setPick(null)}><IconX /></button>
             </div>
           </div>
@@ -560,11 +562,10 @@ function Panel() {
       {qr && "ask" in qr && (
         <div className="backdrop" onClick={() => setQr(null)}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <h2>czyj to telefon?</h2>
-            <p className="muted">twój widzi i zmienia wszystko jak panel. cudzy widzi tylko swoje trasy, profile i przebiegi
-              oraz to, co mu każesz jechać. da się to potem przełączyć przy urządzeniu.</p>
+            <h2>{t("czyj to telefon?")}</h2>
+            <p className="muted">{t("twój widzi i zmienia wszystko jak panel. cudzy widzi tylko swoje trasy, profile i przebiegi oraz to, co mu każesz jechać. da się to potem przełączyć przy urządzeniu.")}</p>
             <div className="buttons">
-              {([[true, "mój"], [false, "cudzy"]] as const).map(([trusted, label]) => (
+              {([[true, t("mój")], [false, t("cudzy")]] as const).map(([trusted, label]) => (
                 <button key={label} className={trusted ? "primary" : ""} onClick={() => safely(async () => {
                   const p = await createPairing(trusted)
                   setQr({ image: await QRCode.toDataURL(p.link, { width: 260, margin: 1 }), code: p.code, expires: p.expires, trusted })
@@ -577,12 +578,12 @@ function Panel() {
       {qr && "code" in qr && (
         <div className="backdrop" onClick={() => setQr(null)}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <h2>dodaj {qr.trusted ? "swój" : "cudzy"} telefon</h2>
-            <img src={qr.image} alt="kod QR" />
-            <p>zeskanuj zwykłym aparatem w telefonie z HPTM<br />albo wpisz w apce kod:</p>
+            <h2>{t(qr.trusted ? "dodaj swój telefon" : "dodaj cudzy telefon")}</h2>
+            <img src={qr.image} alt={t("kod QR")} />
+            <p>{t("zeskanuj zwykłym aparatem w telefonie z HPTM")}<br />{t("albo wpisz w apce kod:")}</p>
             <b className="code">{qr.code}</b>
-            <p className="muted">ważny do {new Date(qr.expires.replace(" ", "T")).toLocaleTimeString("pl-PL")}, jednorazowy</p>
-            <button onClick={() => setQr(null)}>zamknij</button>
+            <p className="muted">{t("ważny do {time}, jednorazowy", { time: new Date(qr.expires.replace(" ", "T")).toLocaleTimeString(locale) })}</p>
+            <button onClick={() => setQr(null)}>{t("zamknij")}</button>
           </div>
         </div>
       )}
@@ -595,7 +596,7 @@ function Brand() {
     <div className="brand">
       <h1>HPTM</h1>
       <span className="hazard" />
-      <small>{(window as { HPTM_VERSION?: string }).HPTM_VERSION ?? "symulator jazdy"}</small>
+      <small>{(window as { HPTM_VERSION?: string }).HPTM_VERSION ?? t("symulator jazdy")}</small>
     </div>
   )
 }
@@ -610,14 +611,14 @@ function SignCounts({ counts }: { counts: Record<string, number> }) {
   )
 }
 
-// ---- ustawienia (w przeglądarce) ----
+// ---- settings (kept in the browser) ----
 
 const ACCENTS = [
-  { name: "znak", value: "#ffc61a", ink: "#171300" },
-  { name: "neon", value: "#3ef0c8", ink: "#00140f" },
-  { name: "sygnał", value: "#ff5b45", ink: "#1a0500" },
-  { name: "lód", value: "#7cc4ff", ink: "#001426" },
-  { name: "fiolet", value: "#c69bff", ink: "#12002a" },
+  { name: t("znak"), value: "#ffc61a", ink: "#171300" },
+  { name: t("neon"), value: "#3ef0c8", ink: "#00140f" },
+  { name: t("sygnał"), value: "#ff5b45", ink: "#1a0500" },
+  { name: t("lód"), value: "#7cc4ff", ink: "#001426" },
+  { name: t("fiolet"), value: "#c69bff", ink: "#12002a" },
 ]
 
 type Prefs = ReturnType<typeof usePrefs>
@@ -655,7 +656,7 @@ function Settings({ prefs, traffic }: { prefs: Prefs; traffic: boolean }) {
   return (
     <div className="settings">
       <div className="set-row">
-        <span>akcent</span>
+        <span>{t("akcent")}</span>
         <span className="swatches">
           {ACCENTS.map((a) => (
             <button key={a.value} title={a.name} className={"swatch" + (prefs.accent === a.value ? " active" : "")} style={{ background: a.value }} onClick={() => prefs.setAccent(a.value)} />
@@ -663,36 +664,45 @@ function Settings({ prefs, traffic }: { prefs: Prefs; traffic: boolean }) {
         </span>
       </div>
       <div className="set-row">
-        <span>mapa</span>
+        <span>{t("język")}</span>
         <span className="seg">
-          <button className={prefs.theme === "dark" ? "active" : ""} onClick={() => prefs.setTheme("dark")}>ciemna</button>
-          <button className={prefs.theme === "light" ? "active" : ""} onClick={() => prefs.setTheme("light")}>jasna</button>
-        </span>
-      </div>
-      <div className="set-row">
-        <span>znaki</span>
-        <span className="seg">
-          {([["all", "wszystkie"], ["key", "ważne"], ["none", "żadne"]] as const).map(([v, l]) => (
-            <button key={v} className={prefs.signs === v ? "active" : ""} title={v === "key" ? "światła, fotoradary, przejazdy, STOP" : undefined} onClick={() => prefs.setSigns(v)}>{l}</button>
+          {([["pl", "polski"], ["en", "english"]] as const).map(([l, label]) => (
+            <button key={l} className={lang === l ? "active" : ""} onClick={() => lang !== l && setLang(l)}>{label}</button>
           ))}
         </span>
       </div>
       <div className="set-row">
-        <span>telefon</span>
+        <span>{t("mapa")}</span>
         <span className="seg">
-          {([["arrow", "strzałka"], ["car", "autko"], ["dot", "kropka"]] as const).map(([v, l]) => (
+          <button className={prefs.theme === "dark" ? "active" : ""} onClick={() => prefs.setTheme("dark")}>{t("ciemna")}</button>
+          <button className={prefs.theme === "light" ? "active" : ""} onClick={() => prefs.setTheme("light")}>{t("jasna")}</button>
+        </span>
+      </div>
+      <div className="set-row">
+        <span>{t("znaki")}</span>
+        <span className="seg">
+          {([["all", t("wszystkie")], ["key", t("ważne")], ["none", t("żadne")]] as const).map(([v, l]) => (
+            <button key={v} className={prefs.signs === v ? "active" : ""} title={v === "key" ? t("światła, fotoradary, przejazdy, STOP") : undefined} onClick={() => prefs.setSigns(v)}>{l}</button>
+          ))}
+        </span>
+      </div>
+      <div className="set-row">
+        <span>{t("telefon")}</span>
+        <span className="seg">
+          {([["arrow", t("strzałka")], ["car", t("autko")], ["dot", t("kropka")]] as const).map(([v, l]) => (
             <button key={v} className={prefs.marker === v ? "active" : ""} onClick={() => prefs.setMarker(v)}>{l}</button>
           ))}
         </span>
       </div>
       <div className="set-row">
-        <span>inne</span>
+        <span>{t("inne")}</span>
         <span style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-          {traffic && <label><input type="checkbox" checked={prefs.traffic} onChange={(e) => prefs.setTraffic(e.target.checked)} /> ruch</label>}
-          <label><input type="checkbox" checked={prefs.thick} onChange={(e) => prefs.setThick(e.target.checked)} /> gruba trasa</label>
-          <label title="dojechał / stanął / błąd - gdy panel jest otwarty"><input type="checkbox" checked={prefs.notify} onChange={(e) => prefs.setNotify(e.target.checked)} /> powiadomienia</label>
+          {traffic && <label><input type="checkbox" checked={prefs.traffic} onChange={(e) => prefs.setTraffic(e.target.checked)} /> {t("ruch")}</label>}
+          <label><input type="checkbox" checked={prefs.thick} onChange={(e) => prefs.setThick(e.target.checked)} /> {t("gruba trasa")}</label>
+          <label title={t("dojechał / stanął / błąd - gdy panel jest otwarty")}><input type="checkbox" checked={prefs.notify} onChange={(e) => prefs.setNotify(e.target.checked)} /> {t("powiadomienia")}</label>
         </span>
       </div>
+      <MapSettings />
     </div>
   )
 }
@@ -700,8 +710,8 @@ function Settings({ prefs, traffic }: { prefs: Prefs; traffic: boolean }) {
 type Sheet = "peek" | "half" | "full"
 
 /**
- * lewa kolumna na komputerze; na telefonie panel wysuwany od dołu pod mapą (mapa zmniejsza się nad nim).
- * uchwyt: stuknięcie przełącza, przeciągnięcie ustawia najbliższą z trzech wysokości.
+ * left column on desktop; on a phone a sheet that slides up under the map (the map shrinks above it).
+ * handle: tap toggles, drag snaps to the nearest of three heights.
  */
 function Aside({ sheet, setSheet, children }: { sheet: Sheet; setSheet: (s: Sheet) => void; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null)
@@ -732,9 +742,9 @@ function Aside({ sheet, setSheet, children }: { sheet: Sheet; setSheet: (s: Shee
   )
 }
 
-/** jazda telefonu: licznik, linijka postępu („skocz do” - przeciągnij), ile zostało, o której dojedzie. */
+/** a phone's ride: speedometer, progress ruler (drag to jump), what's left, arrival time. */
 function RideCard({ dev, ride, onSeek }: { dev: Device; ride: RideInfo; onSeek: (fromS: number) => void }) {
-  const [seek, setSeek] = useState<number | null>(null) // przesuwana linijka (0-1), zanim puścimy
+  const [seek, setSeek] = useState<number | null>(null) // ruler being dragged (0-1), before release
   const p = dev.position!
   const total = ride.summary.duration_s
   const sp = p?.lat && ride.line?.length > 1 ? splitLine(ride.line, [p.lat, p.lon], p.progress) : null
@@ -748,32 +758,32 @@ function RideCard({ dev, ride, onSeek }: { dev: Device; ride: RideInfo; onSeek: 
         <span className="speed">{Math.round((p.v || 0) * 3.6)}</span><span className="unit">km/h</span>
         <span className="rate">×{p.rate || 1}</span>
       </div>
-      <div className="ruler" title="przeciągnij, żeby przeskoczyć">
+      <div className="ruler" title={t("przeciągnij, żeby przeskoczyć")}>
         <span className="track" />
         <span className="fill" style={{ width: `${shown * 100}%` }} />
         <span className="ticks" />
         <span className="knob" style={{ left: `${shown * 100}%` }} />
-        <input type="range" min={0} max={1000} value={Math.round(shown * 1000)} aria-label="skocz do"
+        <input type="range" min={0} max={1000} value={Math.round(shown * 1000)} aria-label={t("skocz do")}
           onChange={(e) => setSeek(+e.target.value / 1000)}
           onPointerUp={commit} onTouchEnd={commit} onKeyUp={commit} />
       </div>
       {seek !== null
-        ? <div className="trip"><div><b>{Math.round(seek * 100)}%</b><span>skok do</span></div><div><b>{duration(seek * total)}</b><span>od startu</span></div></div>
+        ? <div className="trip"><div><b>{Math.round(seek * 100)}%</b><span>{t("skok do")}</span></div><div><b>{duration(seek * total)}</b><span>{t("od startu")}</span></div></div>
         : <div className="trip">
-            <div><b>{sp ? km(sp.remainingM) : "?"}</b><span>zostało</span></div>
-            <div><b>{duration(leftS)}</b><span>jazdy</span></div>
-            <div><b>{dev.state === "paused" ? "pauza" : clock(new Date(Date.now() + leftS * 1000))}</b><span>dojazd</span></div>
+            <div><b>{sp ? km(sp.remainingM) : "?"}</b><span>{t("zostało")}</span></div>
+            <div><b>{duration(leftS)}</b><span>{t("jazdy")}</span></div>
+            <div><b>{dev.state === "paused" ? t("pauza") : clock(new Date(Date.now() + leftS * 1000))}</b><span>{t("dojazd")}</span></div>
           </div>}
       {ride.speed && ride.speed.length > 1 && <SpeedChart data={ride.speed} />}
     </div>
   )
 }
 
-// powiadomienie w przeglądarce, gdy telefon skończy jechać (panel musi być otwarty - na zamknięty jest ntfy z serwera)
+// browser notification when a phone finishes (panel has to be open - when closed, the server sends ntfy)
 function notifyState(old: Device, now: Device) {
   if (old.state === now.state || (old.state !== "driving" && old.state !== "paused")) return
   if (!("Notification" in window) || Notification.permission !== "granted") return
   const name = now.name || now.model
-  const msg = now.state === "arrived" ? `${name} dojechał 🏁` : now.state === "error" ? `${name} – błąd jazdy` : now.state === "stopped" || now.state === "waiting" ? `${name} zatrzymany` : ""
+  const msg = now.state === "arrived" ? t("{name} dojechał 🏁", { name }) : now.state === "error" ? t("{name} – błąd jazdy", { name }) : now.state === "stopped" || now.state === "waiting" ? t("{name} zatrzymany", { name }) : ""
   if (msg) new Notification("hptm", { body: msg, tag: now.id })
 }

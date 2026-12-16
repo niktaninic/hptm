@@ -96,7 +96,7 @@ func ProfileByName(name string, classes map[string]Range) (Profile, error) {
 	}
 	base, ok := Profiles[name]
 	if !ok {
-		return Profile{}, fmt.Errorf("nieznany profil %q", name)
+		return Profile{}, fmt.Errorf("unknown profile %q", name)
 	}
 	p := base
 	p.Classes = make(map[string]Range, len(base.Classes))
@@ -105,10 +105,10 @@ func ProfileByName(name string, classes map[string]Range) (Profile, error) {
 	}
 	for k, v := range classes {
 		if _, ok := base.Classes[k]; !ok {
-			return Profile{}, fmt.Errorf("nieznana klasa drogi %q", k)
+			return Profile{}, fmt.Errorf("unknown road class %q", k)
 		}
 		if v.From <= 0 || v.To < v.From || v.To > 400 {
-			return Profile{}, fmt.Errorf("zły zakres dla %s: %v-%v km/h", k, v.From, v.To)
+			return Profile{}, fmt.Errorf("bad range for %s: %v-%v km/h", k, v.From, v.To)
 		}
 		p.Classes[k] = v
 		if v.To*1.15 > p.CarVmax {

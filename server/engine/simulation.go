@@ -105,11 +105,11 @@ type event struct {
 // simulate - liczy cały przejazd. deterministyczny dla tego samego ziarna.
 func Simulate(rt Route, o Options) (Result, error) {
 	if len(rt.Points) < 2 || len(rt.Edges) == 0 {
-		return Result{}, errors.New("trasa za krótka")
+		return Result{}, errors.New("route too short")
 	}
 	p := o.Profile
 	if len(p.Classes) == 0 {
-		return Result{}, errors.New("profil bez klas")
+		return Result{}, errors.New("profile without classes")
 	}
 	rng := rand.New(rand.NewPCG(o.Seed, o.Seed^0x9e3779b97f4a7c15))
 	uniform := func(r Range) float64 { return r.From + (r.To-r.From)*rng.Float64() }
@@ -139,7 +139,7 @@ func Simulate(rt Route, o Options) (Result, error) {
 	}
 	length := pointS[len(pointS)-1]
 	if length < 20 {
-		return Result{}, errors.New("trasa krótsza niż 20 m")
+		return Result{}, errors.New("route shorter than 20 m")
 	}
 	n := int(math.Ceil(length/step)) + 1
 	pts := make([]pt, n)

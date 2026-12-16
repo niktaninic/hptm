@@ -97,7 +97,7 @@ func cleanup(app core.App) {
 		cutoff := types.NowDateTime().AddDate(0, 0, -r.days).String()
 		q := "DELETE FROM " + r.table + " WHERE " + r.column + " < {:c}" + r.extra
 		if _, err := app.DB().NewQuery(q).Bind(dbx.Params{"c": cutoff}).Execute(); err != nil {
-			log.Println("sprzątanie", r.table, err)
+			log.Println("cleanup", r.table, err)
 		}
 	}
 }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import type { SpeedPoint } from "./api"
+import { t } from "./i18n"
 
-// wykres prędkości po kilometrach: linia = jak jedzie, schodki = ograniczenie (jeśli mapa je zna)
-// najazd myszą / palcem pokazuje km, prędkość i limit; bez osi y z dwiema skalami, wszystko w km/h
+// speed over kilometres: line = how it drives, steps = speed limit (when the map knows it)
+// hovering / touching shows km, speed and limit; one y axis, everything in km/h
 export function SpeedChart({ data }: { data: SpeedPoint[] }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(380)
@@ -22,7 +23,7 @@ export function SpeedChart({ data }: { data: SpeedPoint[] }) {
   const x = (km: number) => L + (km / maxKm) * (w - L - R)
   const y = (v: number) => T + (1 - v / top) * (H - T - B)
   const speed = data.map((d, i) => `${i ? "L" : "M"}${x(d[0]).toFixed(1)},${y(d[1]).toFixed(1)}`).join("")
-  // limit jako schodki, przerwa tam, gdzie go nie znamy (0)
+  // limit as steps, with gaps where we don't know it (0)
   let limit = ""
   for (let i = 0; i < data.length; i++) {
     const [km, , lim] = data[i]
@@ -45,9 +46,9 @@ export function SpeedChart({ data }: { data: SpeedPoint[] }) {
   return (
     <div className="speed-chart" ref={wrap}>
       <div className="legend">
-        <span><i className="sw-speed" /> prędkość</span>
-        <span><i className="sw-limit" /> ograniczenie</span>
-        {h && <span className="mono read">km {h[0].toFixed(1)} · {h[1]} km/h{h[2] ? ` · limit ${h[2]}` : ""}</span>}
+        <span><i className="sw-speed" /> {t("prędkość")}</span>
+        <span><i className="sw-limit" /> {t("ograniczenie")}</span>
+        {h && <span className="mono read">km {h[0].toFixed(1)} · {h[1]} km/h{h[2] ? ` · ${t("limit")} ${h[2]}` : ""}</span>}
       </div>
       <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`}
         onPointerMove={(e) => pick(e.clientX)} onPointerDown={(e) => pick(e.clientX)} onPointerLeave={() => setHover(null)}>

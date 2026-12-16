@@ -33,7 +33,7 @@ type ghResponse struct {
 
 func (g GraphHopper) Route(ctx context.Context, points []engine.Point) (engine.Route, error) {
 	if g.Key == "" {
-		return engine.Route{}, errors.New("graphhopper: brak klucza")
+		return engine.Route{}, errors.New("graphhopper: no key")
 	}
 	pts := make([][2]float64, len(points))
 	for i, p := range points {
@@ -49,7 +49,7 @@ func (g GraphHopper) Route(ctx context.Context, points []engine.Point) (engine.R
 		return engine.Route{}, err
 	}
 	if len(r.Paths) == 0 {
-		return engine.Route{}, fmt.Errorf("graphhopper: brak trasy %s", r.Message)
+		return engine.Route{}, fmt.Errorf("graphhopper: no route %s", r.Message)
 	}
 	p := r.Paths[0]
 	rt := engine.Route{Source: "graphhopper"}
@@ -64,7 +64,7 @@ func (g GraphHopper) Route(ctx context.Context, points []engine.Point) (engine.R
 		rt.Points = append(rt.Points, q)
 	}
 	if len(rt.Points) < 2 {
-		return engine.Route{}, errors.New("graphhopper: za krótka trasa")
+		return engine.Route{}, errors.New("graphhopper: route too short")
 	}
 	for _, in := range p.Instructions {
 		if len(in.Interval) == 0 {

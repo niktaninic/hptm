@@ -64,7 +64,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	g.GET("/search", func(e *core.RequestEvent) error {
 		res, err := router.Search(e.Request.Context(), e.Request.URL.Query().Get("q"))
 		if err != nil {
-			return e.BadRequestError("nie udało się wyszukać: "+err.Error(), nil)
+			return e.BadRequestError(tr(e.Request, "nie udało się wyszukać: ", "search failed: ")+err.Error(), nil)
 		}
 		return e.JSON(http.StatusOK, map[string]any{"results": res})
 	}).Bind(apis.RequireAuth())
@@ -75,7 +75,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		lat, e1 := strconv.ParseFloat(q.Get("lat"), 64)
 		lon, e2 := strconv.ParseFloat(q.Get("lon"), 64)
 		if e1 != nil || e2 != nil || lat < -90 || lat > 90 || lon < -180 || lon > 180 {
-			return e.BadRequestError("złe współrzędne", nil)
+			return e.BadRequestError(tr(e.Request, "złe współrzędne", "bad coordinates"), nil)
 		}
 		return e.JSON(http.StatusOK, router.Reverse(e.Request.Context(), lat, lon))
 	}).Bind(apis.RequireAuth())
@@ -86,7 +86,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		x, e2 := strconv.Atoi(e.Request.PathValue("x"))
 		y, e3 := strconv.Atoi(strings.TrimSuffix(e.Request.PathValue("y"), ".png"))
 		if e1 != nil || e2 != nil || e3 != nil || z < 4 || z > 20 || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
-			return e.BadRequestError("zły kafelek", nil)
+			return e.BadRequestError(tr(e.Request, "zły kafelek", "bad tile"), nil)
 		}
 		png, err := router.TomTom.TrafficTile(e.Request.Context(), z, x, y, e.Request.URL.Query().Get("dark") == "1")
 		if err != nil {
@@ -106,13 +106,13 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	g.POST("/rides", func(e *core.RequestEvent) error {
 		var req rideRequest
 		if err := e.BindBody(&req); err != nil {
-			return e.BadRequestError("złe zlecenie", err)
+			return e.BadRequestError(tr(e.Request, "złe zlecenie", "bad request"), err)
 		}
 		if len(req.Signals) > 300 {
-			return e.BadRequestError("za dużo ręcznie ustawionych świateł (max 300)", nil)
+			return e.BadRequestError(tr(e.Request, "za dużo ręcznie ustawionych świateł (max 300)", "too many lights set by hand (max 300)"), nil)
 		}
 		if len(req.Points) < 2 || len(req.Points) > 25 {
-			return e.BadRequestError("potrzeba od 2 do 25 punktów", nil)
+			return e.BadRequestError(tr(e.Request, "potrzeba od 2 do 25 punktów", "needs 2 to 25 points"), nil)
 		}
 		profile, err := engine.ProfileByName(req.Profile, req.Classes)
 		if err != nil {
@@ -130,7 +130,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 			pts = append(pts, pts[0]) // pętla domyka się do startu
 		}
 		if req.Name == "" {
-			req.Name = routeName(req)
+			req.Name = routeName(req, tr(e.Request, "pl", "en") == "pl")
 		}
 		if req.Seed == 0 {
 			req.Seed = rand.Uint64()
@@ -139,7 +139,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		if req.Departure != "" {
 			d, err := time.Parse(time.RFC3339, req.Departure)
 			if err != nil {
-				return e.BadRequestError("zła godzina startu", nil)
+				return e.BadRequestError(tr(e.Request, "zła godzina startu", "bad start time"), nil)
 			}
 			departure = d
 		}
@@ -204,10 +204,10 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	g.GET("/rides/{id}", func(e *core.RequestEvent) error {
 		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("nie ma takiego przebiegu", nil)
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil)
 		}
 		if !canSeeRide(e, rec) {
-			return e.NotFoundError("nie ma takiego przebiegu", nil) // cudzy - udajemy, że nie ma
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // cudzy - udajemy, że nie ma
 		}
 		raw, _ := rec.Get("data").(types.JSONRaw)
 		e.Response.Header().Set("Cache-Control", "private, max-age=86400")
@@ -218,18 +218,18 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	g.GET("/rides/{id}/fuel", func(e *core.RequestEvent) error {
 		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("nie ma takiego przebiegu", nil)
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil)
 		}
 		if !canSeeRide(e, rec) {
-			return e.NotFoundError("nie ma takiego przebiegu", nil) // cudzy - udajemy, że nie ma
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // cudzy - udajemy, że nie ma
 		}
 		var line [][2]float64
 		if err := rec.UnmarshalJSONField("line", &line); err != nil || len(line) < 2 {
-			return e.BadRequestError("przebieg bez linii", nil)
+			return e.BadRequestError(tr(e.Request, "przebieg bez linii", "ride has no line"), nil)
 		}
 		st, err := router.FuelAlong(e.Request.Context(), rec.Id, line)
 		if err != nil {
-			return e.Error(http.StatusBadGateway, "nie udało się pobrać stacji: "+err.Error(), nil)
+			return e.Error(http.StatusBadGateway, tr(e.Request, "nie udało się pobrać stacji: ", "couldn't fetch stations: ")+err.Error(), nil)
 		}
 		return e.JSON(http.StatusOK, map[string]any{"stations": st})
 	}).Bind(apis.RequireAuth())
@@ -238,18 +238,18 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	g.GET("/rides/{id}/poi", func(e *core.RequestEvent) error {
 		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("nie ma takiego przebiegu", nil)
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil)
 		}
 		if !canSeeRide(e, rec) {
-			return e.NotFoundError("nie ma takiego przebiegu", nil) // cudzy - udajemy, że nie ma
+			return e.NotFoundError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil) // cudzy - udajemy, że nie ma
 		}
 		var line [][2]float64
 		if err := rec.UnmarshalJSONField("line", &line); err != nil || len(line) < 2 {
-			return e.BadRequestError("przebieg bez linii", nil)
+			return e.BadRequestError(tr(e.Request, "przebieg bez linii", "ride has no line"), nil)
 		}
 		p, err := router.POIAlong(e.Request.Context(), rec.Id, line)
 		if err != nil {
-			return e.Error(http.StatusBadGateway, "nie udało się pobrać znaków: "+err.Error(), nil)
+			return e.Error(http.StatusBadGateway, tr(e.Request, "nie udało się pobrać znaków: ", "couldn't fetch signs: ")+err.Error(), nil)
 		}
 		counts := map[string]int{}
 		for _, x := range p {
@@ -291,14 +291,14 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 			Model string `json:"model"`
 		}
 		if err := e.BindBody(&b); err != nil {
-			return e.BadRequestError("złe dane", err)
+			return e.BadRequestError(tr(e.Request, "złe dane", "bad data"), err)
 		}
 		code := strings.ToUpper(strings.TrimSpace(b.Code))
 		var dev *core.Record
 		err := e.App.RunInTransaction(func(tx core.App) error {
 			p, err := tx.FindFirstRecordByData("pairings", "code", code)
 			if err != nil || p.GetBool("used") || p.GetDateTime("expires").Time().Before(time.Now()) {
-				return fmt.Errorf("kod nieważny")
+				return fmt.Errorf("invalid code")
 			}
 			p.Set("used", true)
 			if err := tx.Save(p); err != nil {
@@ -323,7 +323,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 			return tx.Save(dev)
 		})
 		if err != nil {
-			return e.BadRequestError("kod nieważny albo już użyty - wygeneruj nowy w panelu", nil)
+			return e.BadRequestError(tr(e.Request, "kod nieważny albo już użyty - wygeneruj nowy w panelu", "code invalid or already used - make a new one in the panel"), nil)
 		}
 		return apis.RecordAuthResponse(e, dev, "code", nil)
 	}).Bind(apis.BodyLimit(4096))
@@ -331,7 +331,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	// telefon: stan i pozycja (co kilka sekund) → panel widzi przez realtime
 	g.POST("/state", func(e *core.RequestEvent) error {
 		if !isDevice(e) {
-			return e.ForbiddenError("tylko dla urządzeń", nil)
+			return e.ForbiddenError(tr(e.Request, "tylko dla urządzeń", "devices only"), nil)
 		}
 		var b struct {
 			State    string          `json:"state"`
@@ -339,7 +339,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 			Position json.RawMessage `json:"position"`
 		}
 		if err := e.BindBody(&b); err != nil {
-			return e.BadRequestError("złe dane", err)
+			return e.BadRequestError(tr(e.Request, "złe dane", "bad data"), err)
 		}
 		rec, err := e.App.FindRecordById("devices", e.Auth.Id)
 		if err != nil {
@@ -366,24 +366,24 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 			FromS  float64 `json:"from_s,omitempty"`
 		}
 		if err := e.BindBody(&b); err != nil {
-			return e.BadRequestError("złe dane", err)
+			return e.BadRequestError(tr(e.Request, "złe dane", "bad data"), err)
 		}
 		switch b.Action {
 		case "drive":
 			if _, err := e.App.FindRecordById("rides", b.Ride); err != nil {
-				return e.BadRequestError("nie ma takiego przebiegu", nil)
+				return e.BadRequestError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil)
 			}
 		case "pause", "resume", "stop":
 		case "rate":
 			if b.Rate <= 0 || b.Rate > 100 {
-				return e.BadRequestError("tempo 0-100", nil)
+				return e.BadRequestError(tr(e.Request, "tempo 0-100", "rate 0-100"), nil)
 			}
 		default:
-			return e.BadRequestError("nieznana akcja", nil)
+			return e.BadRequestError(tr(e.Request, "nieznana akcja", "unknown action"), nil)
 		}
 		rec, err := e.App.FindRecordById("devices", e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("nie ma takiego urządzenia", nil)
+			return e.NotFoundError(tr(e.Request, "nie ma takiego urządzenia", "no such device"), nil)
 		}
 		cmd := map[string]any{"seq": time.Now().UnixMilli(), "action": b.Action, "ride": b.Ride, "rate": b.Rate, "from_s": b.FromS}
 		rec.Set("command", cmd)
@@ -396,7 +396,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 	// panel: zaplanuj start o godzinie (serwer wyśle „jedź”, telefon nic nie musi pamiętać)
 	g.POST("/devices/{id}/schedule", func(e *core.RequestEvent) error {
 		if !e.HasSuperuserAuth() && !(isDevice(e) && e.Auth.Id == e.Request.PathValue("id")) {
-			return e.ForbiddenError("tylko panel albo ten telefon", nil)
+			return e.ForbiddenError(tr(e.Request, "tylko panel albo ten telefon", "only the panel or this phone"), nil)
 		}
 		var b struct {
 			Ride string  `json:"ride"`
@@ -404,21 +404,21 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 			Rate float64 `json:"rate,omitempty"`
 		}
 		if err := e.BindBody(&b); err != nil {
-			return e.BadRequestError("złe dane", err)
+			return e.BadRequestError(tr(e.Request, "złe dane", "bad data"), err)
 		}
 		at, err := time.Parse(time.RFC3339, b.At)
 		if err != nil || at.Before(time.Now().Add(-time.Minute)) || at.After(time.Now().Add(8*24*time.Hour)) {
-			return e.BadRequestError("godzina startu: od teraz do tygodnia naprzód", nil)
+			return e.BadRequestError(tr(e.Request, "godzina startu: od teraz do tygodnia naprzód", "start time: from now up to a week ahead"), nil)
 		}
 		if r, err := e.App.FindRecordById("rides", b.Ride); err != nil || !canSeeRide(e, r) {
-			return e.BadRequestError("nie ma takiego przebiegu", nil)
+			return e.BadRequestError(tr(e.Request, "nie ma takiego przebiegu", "no such ride"), nil)
 		}
 		if b.Rate < 0 || b.Rate > 100 {
-			return e.BadRequestError("tempo 0-100", nil)
+			return e.BadRequestError(tr(e.Request, "tempo 0-100", "rate 0-100"), nil)
 		}
 		rec, err := e.App.FindRecordById("devices", e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("nie ma takiego urządzenia", nil)
+			return e.NotFoundError(tr(e.Request, "nie ma takiego urządzenia", "no such device"), nil)
 		}
 		sch := map[string]any{"ride": b.Ride, "at": at.UTC().Format(time.RFC3339), "rate": b.Rate}
 		rec.Set("scheduled", sch)
@@ -430,11 +430,11 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 
 	g.DELETE("/devices/{id}/schedule", func(e *core.RequestEvent) error {
 		if !e.HasSuperuserAuth() && !(isDevice(e) && e.Auth.Id == e.Request.PathValue("id")) {
-			return e.ForbiddenError("tylko panel albo ten telefon", nil)
+			return e.ForbiddenError(tr(e.Request, "tylko panel albo ten telefon", "only the panel or this phone"), nil)
 		}
 		rec, err := e.App.FindRecordById("devices", e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("nie ma takiego urządzenia", nil)
+			return e.NotFoundError(tr(e.Request, "nie ma takiego urządzenia", "no such device"), nil)
 		}
 		rec.Set("scheduled", nil)
 		if err := e.App.Save(rec); err != nil {
@@ -472,12 +472,12 @@ func runSchedules(app core.App) {
 		rec.Set("command", cmd)
 		rec.Set("scheduled", nil)
 		if err := app.Save(rec); err != nil {
-			log.Println("zaplanowany start:", err)
+			log.Println("scheduled start:", err)
 		}
 	}
 }
 
-func routeName(r rideRequest) string {
+func routeName(r rideRequest, polish bool) string {
 	n := func(p routing.Place) string {
 		if p.Name != "" {
 			return p.Name
@@ -486,9 +486,9 @@ func routeName(r rideRequest) string {
 	}
 	s := n(r.Points[0]) + " → " + n(r.Points[len(r.Points)-1])
 	if r.RoundTrip {
-		s += " i z powrotem"
+		s += map[bool]string{true: " i z powrotem", false: " and back"}[polish]
 	} else if r.Loop {
-		s += " (pętla)"
+		s += map[bool]string{true: " (pętla)", false: " (loop)"}[polish]
 	}
 	return s
 }

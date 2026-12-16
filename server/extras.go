@@ -64,26 +64,26 @@ func registerExtras(se *core.ServeEvent) {
 	g.POST("/rides/recorded", func(e *core.RequestEvent) error {
 		var in recordedRide
 		if err := e.BindBody(&in); err != nil {
-			return e.BadRequestError("zły format nagrania", err)
+			return e.BadRequestError(tr(e.Request, "zły format nagrania", "bad recording format"), err)
 		}
 		s := in.Samples
 		n := len(s.T)
 		if n < 10 || len(s.Lat) != n || len(s.Lon) != n || len(s.V) != n || len(s.Heading) != n || len(s.Accuracy) != n || len(s.Alt) != n {
-			return e.BadRequestError("za krótkie albo krzywe nagranie", nil)
+			return e.BadRequestError(tr(e.Request, "za krótkie albo krzywe nagranie", "recording too short or malformed"), nil)
 		}
 		t0 := s.T[0]
 		for i := range s.T {
 			s.T[i] -= t0
 			if i > 0 && s.T[i] <= s.T[i-1] {
-				return e.BadRequestError("czas w nagraniu musi rosnąć", nil)
+				return e.BadRequestError(tr(e.Request, "czas w nagraniu musi rosnąć", "time in the recording must increase"), nil)
 			}
 		}
 		if s.T[n-1] > 24*3600 {
-			return e.BadRequestError("nagranie dłuższe niż doba", nil)
+			return e.BadRequestError(tr(e.Request, "nagranie dłuższe niż doba", "recording longer than a day"), nil)
 		}
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
-			name = "nagranie " + time.Now().In(warsaw()).Format("02.01 15:04")
+			name = tr(e.Request, "nagranie ", "recording ") + time.Now().In(warsaw()).Format("02.01 15:04")
 		}
 		id := in.ID
 		if !validID(id) {
@@ -91,7 +91,7 @@ func registerExtras(se *core.ServeEvent) {
 		} else if old, err := e.App.FindRecordById("rides", id); err == nil {
 			// to samo nagranie drugi raz (telefon nie dostał odpowiedzi) - oddajemy to, co już jest
 			if !canSeeRide(e, old) {
-				return e.BadRequestError("zajęte id nagrania", nil)
+				return e.BadRequestError(tr(e.Request, "zajęte id nagrania", "recording id already taken"), nil)
 			}
 			var sum engine.Summary
 			_ = old.UnmarshalJSONField("summary", &sum)
@@ -185,11 +185,11 @@ func watchDevices(app core.App) {
 		var msg string
 		switch now {
 		case "arrived":
-			msg = name + " dojechał 🏁"
+			msg = name + trNtfy(" dojechał 🏁", " arrived 🏁")
 		case "stopped", "waiting":
-			msg = name + " zatrzymany"
+			msg = name + trNtfy(" zatrzymany", " stopped")
 		case "error":
-			msg = name + " - błąd jazdy, zajrzyj do panelu"
+			msg = name + trNtfy(" - błąd jazdy, zajrzyj do panelu", " - drive error, check the panel")
 		default:
 			return e.Next()
 		}

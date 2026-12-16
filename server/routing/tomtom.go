@@ -175,7 +175,7 @@ const (
 )
 
 // ErrTilesDown - TomTom niedawno odpowiedział błędem, czekamy z kolejnymi zapytaniami.
-var ErrTilesDown = errors.New("kafelki ruchu wstrzymane po błędzie TomToma")
+var ErrTilesDown = errors.New("traffic tiles paused after a TomTom error")
 
 func tilesTrip(err error, pause time.Duration) {
 	tilesMu.Lock()
@@ -184,13 +184,13 @@ func tilesTrip(err error, pause time.Duration) {
 }
 
 // ErrTileLimit - dzienny limit kafelków wyczerpany.
-var ErrTileLimit = errors.New("limit kafelków TomTom na dziś wyczerpany")
+var ErrTileLimit = errors.New("TomTom tile limit used up for today")
 
 // TrafficTile - kafelek natężenia ruchu (PNG 256 px, kolory jak w Mapach Google: zielony / pomarańczowy / czerwony).
 // pamięć na 2 minuty - kilka osób i odświeżanie panelu nie zjadają limitu.
 func (t *TomTom) TrafficTile(ctx context.Context, z, x, y int, dark bool) ([]byte, error) {
 	if t == nil || t.Key == "" {
-		return nil, errors.New("brak TOMTOM_KEY")
+		return nil, errors.New("no TOMTOM_KEY")
 	}
 	style := "relative0"
 	if dark {
@@ -204,7 +204,7 @@ func (t *TomTom) TrafficTile(ctx context.Context, z, x, y int, dark bool) ([]byt
 		return c.png, nil
 	}
 	if time.Now().Before(tilesDownUntil) {
-		err := fmt.Errorf("%w (%v), znowu spróbuję o %s", ErrTilesDown, tilesDownErr, tilesDownUntil.Format("15:04"))
+		err := fmt.Errorf("%w (%v), trying again at %s", ErrTilesDown, tilesDownErr, tilesDownUntil.Format("15:04"))
 		tilesMu.Unlock()
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (t *TomTom) TrafficTile(ctx context.Context, z, x, y int, dark bool) ([]byt
 		} else {
 			tilesTrip(err, tilesPauseFlaky)
 		}
-		log.Printf("kafelki ruchu: %v - wstrzymuję", err)
+		log.Printf("traffic tiles: %v - pausing", err)
 		return nil, err
 	}
 

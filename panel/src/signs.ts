@@ -1,18 +1,20 @@
-// znaki przy trasie (z OSM): rysowane raz na canvasie - te same obrazki idą na mapę (addImage) i do listy (data URL).
+// signs along the route (from OSM): drawn once on a canvas - the same images go on the map (addImage) and into lists (data URL).
+import { t } from "./i18n"
+
 export type POIKind = "signal" | "stop" | "give_way" | "crossing" | "rail" | "camera"
 export type POI = { kind: POIKind; lat: number; lon: number; km: number; maxspeed?: string }
 
 export const POI_LABELS: Record<POIKind, string> = {
-  signal: "sygnalizacja",
+  signal: t("sygnalizacja"),
   stop: "STOP",
-  give_way: "ustąp pierwszeństwa",
-  crossing: "przejście dla pieszych",
-  rail: "przejazd kolejowy",
-  camera: "fotoradar",
+  give_way: t("ustąp pierwszeństwa"),
+  crossing: t("przejście dla pieszych"),
+  rail: t("przejazd kolejowy"),
+  camera: t("fotoradar"),
 }
 export const POI_ORDER: POIKind[] = ["signal", "stop", "give_way", "rail", "camera", "crossing"]
 
-const S = 48 // px obrazka (na mapie pixelRatio 2 → 24 px)
+const S = 48 // image px (pixelRatio 2 on the map → 24 px)
 
 function draw(kind: POIKind): HTMLCanvasElement {
   const c = document.createElement("canvas")
@@ -22,7 +24,7 @@ function draw(kind: POIKind): HTMLCanvasElement {
   g.scale(k, k)
   g.lineJoin = "round"
   switch (kind) {
-    case "signal": { // sygnalizator: ciemna obudowa, trzy światła
+    case "signal": { // traffic light: dark housing, three lamps
       g.fillStyle = "#0e0f0c"; g.strokeStyle = "#ece7d8"; g.lineWidth = 1.2
       g.beginPath(); g.roundRect(7, 1.5, 10, 21, 2.5); g.fill(); g.stroke()
       for (const [y, col] of [[6, "#ff4b3a"], [12, "#ffc61a"], [18, "#58d36a"]] as const) {
@@ -30,7 +32,7 @@ function draw(kind: POIKind): HTMLCanvasElement {
       }
       break
     }
-    case "stop": { // ośmiokąt
+    case "stop": { // octagon
       g.fillStyle = "#d9251d"; g.strokeStyle = "#fff"; g.lineWidth = 1.4
       g.beginPath()
       for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + (i * Math.PI) / 4; g.lineTo(12 + 10.5 * Math.cos(a), 12 + 10.5 * Math.sin(a)) }
@@ -38,12 +40,12 @@ function draw(kind: POIKind): HTMLCanvasElement {
       g.fillStyle = "#fff"; g.font = "bold 6.4px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("STOP", 12, 12.4)
       break
     }
-    case "give_way": { // odwrócony trójkąt
+    case "give_way": { // upside-down triangle
       g.fillStyle = "#fff"; g.strokeStyle = "#d9251d"; g.lineWidth = 2.6
       g.beginPath(); g.moveTo(2.5, 4); g.lineTo(21.5, 4); g.lineTo(12, 21); g.closePath(); g.fill(); g.stroke()
       break
     }
-    case "crossing": { // niebieski kwadrat z „zebrą”
+    case "crossing": { // blue square with a zebra crossing
       g.fillStyle = "#1d5fd1"; g.strokeStyle = "#fff"; g.lineWidth = 1.2
       g.beginPath(); g.roundRect(2, 2, 20, 20, 2); g.fill(); g.stroke()
       g.fillStyle = "#fff"
@@ -52,7 +54,7 @@ function draw(kind: POIKind): HTMLCanvasElement {
       g.fillRect(11, 8.6, 2, 4.4)
       break
     }
-    case "rail": { // krzyż św. andrzeja
+    case "rail": { // st andrew's cross
       g.save(); g.translate(12, 12)
       for (const r of [Math.PI / 4, -Math.PI / 4]) {
         g.save(); g.rotate(r)
@@ -64,7 +66,7 @@ function draw(kind: POIKind): HTMLCanvasElement {
       g.restore()
       break
     }
-    case "camera": { // fotoradar: żółty kwadrat, obiektyw
+    case "camera": { // speed camera: yellow square, lens
       g.fillStyle = "#ffc61a"; g.strokeStyle = "#0e0f0c"; g.lineWidth = 1.4
       g.beginPath(); g.roundRect(2, 4, 20, 16, 2.5); g.fill(); g.stroke()
       g.fillStyle = "#0e0f0c"; g.beginPath(); g.arc(12, 12, 5, 0, Math.PI * 2); g.fill()
@@ -79,7 +81,7 @@ function draw(kind: POIKind): HTMLCanvasElement {
 const cache = new Map<POIKind, HTMLCanvasElement>()
 const canvas = (k: POIKind) => { let c = cache.get(k); if (!c) { c = draw(k); cache.set(k, c) } return c }
 
-/** obrazek do map.addImage (pixelRatio 2). */
+/** image for map.addImage (pixelRatio 2). */
 export const signImage = (k: POIKind) => canvas(k).getContext("2d")!.getImageData(0, 0, S, S)
-/** obrazek do <img>. */
+/** image for <img>. */
 export const signURL = (k: POIKind) => canvas(k).toDataURL()

@@ -25,10 +25,10 @@ func TestPolylineRoundTrip(t *testing.T) {
 
 func TestCoordinates(t *testing.T) {
 	if p, ok := FromCoordinates("52.2297, 21.0122"); !ok || p.Lat != 52.2297 {
-		t.Error("nie rozpoznał współrzędnych")
+		t.Error("didn't recognise coordinates")
 	}
 	if _, ok := FromCoordinates("Warszawa"); ok {
-		t.Error("Warszawa to nie współrzędne")
+		t.Error("Warszawa is not coordinates")
 	}
 }
 
@@ -92,36 +92,36 @@ func TestValhallaWithViaPointAndCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rt.Source != "valhalla" || len(rt.Edges) != len(rt.Points)-1 {
-		t.Fatalf("źródło %s, %d krawędzi na %d punktów", rt.Source, len(rt.Edges), len(rt.Points))
+		t.Fatalf("source %s, %d edges for %d points", rt.Source, len(rt.Edges), len(rt.Points))
 	}
 	if !rt.Edges[10].Signal || rt.Edges[20].Limit != 0 || rt.Edges[0].Limit != 50 {
-		t.Error("cechy krawędzi źle przeczytane")
+		t.Error("edge attributes read wrong")
 	}
 	if len(rt.Maneuvers) == 0 {
-		t.Error("brak manewrów")
+		t.Error("no maneuvers")
 	}
 	// drugi odcinek (leg) dołączony bez powtórzonego punktu
 	for i := 1; i < len(rt.Points); i++ {
 		if rt.Points[i] == rt.Points[i-1] {
-			t.Fatalf("powtórzony punkt %d", i)
+			t.Fatalf("repeated point %d", i)
 		}
 	}
 	before := calls
 	if _, err := r.Route(context.Background(), pts, ""); err != nil || calls != before {
-		t.Errorf("drugie zapytanie nie poszło z pamięci (zapytań %d → %d)", before, calls)
+		t.Errorf("second request didn't come from cache (requests %d → %d)", before, calls)
 	}
 	// i da się z tego policzyć jazdę
 	p, _ := engine.ProfileByName("normal", nil)
 	res, err := engine.Simulate(rt, engine.Options{Profile: p, Seed: 1})
 	if err != nil || res.Summary.LengthM < 2000 {
-		t.Fatalf("symulacja: %v %+v", err, res.Summary)
+		t.Fatalf("simulation: %v %+v", err, res.Summary)
 	}
 }
 
 func TestGraphHopper(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("key") != "k" || !strings.HasSuffix(r.URL.Path, "/route") {
-			http.Error(w, `{"message":"zły klucz"}`, 401)
+			http.Error(w, `{"message":"bad key"}`, 401)
 			return
 		}
 		w.Write([]byte(`{"paths":[{"points":{"coordinates":[[18.70,54.00,10],[18.70,54.01,11],[18.70,54.02,12],[18.71,54.02,12]]},
@@ -146,14 +146,14 @@ func TestGraphHopper(t *testing.T) {
 	r := &Router{GH: &GraphHopper{URL: srv.URL, Key: "zly"}, Valhalla: &Valhalla{URL: v.URL}}
 	rt, err = r.Route(context.Background(), []engine.Point{{Lat: 52.2297, Lon: 21.0122}, {Lat: 54.0870, Lon: 18.79}}, "")
 	if err != nil || rt.Source != "valhalla" {
-		t.Fatalf("zapas nie zadziałał: %v %s", err, rt.Source)
+		t.Fatalf("fallback didn't work: %v %s", err, rt.Source)
 	}
 }
 
 // na żywo (HPTM_LIVE=1): prawdziwa Valhalla, Warszawa → Kraków.
 func TestLiveValhalla(t *testing.T) {
 	if os.Getenv("HPTM_LIVE") == "" {
-		t.Skip("HPTM_LIVE=1 żeby odpytać prawdziwy serwer")
+		t.Skip("HPTM_LIVE=1 to query the real server")
 	}
 	r := &Router{Valhalla: &Valhalla{URL: "https://valhalla1.openstreetmap.de"}}
 	rt, err := r.Route(context.Background(), []engine.Point{{Lat: 52.2297, Lon: 21.0122}, {Lat: 50.0614, Lon: 19.9366}}, "")
@@ -167,15 +167,15 @@ func TestLiveValhalla(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := res.Summary
-		t.Logf("%-7s %.0f km · %s · vmax %.0f · średnio %.0f km/h · postoje %d · próbek %d",
+		t.Logf("%-7s %.0f km · %s · vmax %.0f · avg %.0f km/h · stops %d · samples %d",
 			name, s.LengthM/1000, (time.Duration(s.DurationS) * time.Second).String(), s.VmaxKmh, s.AvgKmh, s.Stops, len(res.Ride.Samples.T))
 	}
 	// tam i z powrotem (zawracanie w punkcie pośrednim)
 	back, err := r.Route(context.Background(), []engine.Point{{Lat: 52.2297, Lon: 21.0122}, {Lat: 54.0985, Lon: 18.7905}, {Lat: 52.2297, Lon: 21.0122}}, "")
 	if err != nil {
-		t.Fatal("powrót:", err)
+		t.Fatal("way back:", err)
 	}
-	t.Logf("powrót: %d punktów, %d krawędzi", len(back.Points), len(back.Edges))
+	t.Logf("way back: %d points, %d edges", len(back.Points), len(back.Edges))
 }
 
 func TestTomTomLiveFlow(t *testing.T) {
@@ -197,10 +197,10 @@ func TestTomTomLiveFlow(t *testing.T) {
 	r := &Router{TomTom: &TomTom{URL: srv.URL, Key: "k"}}
 	got := r.LiveFlow(context.Background(), rt, time.Now())
 	if len(got) < 4 || got[0].Factor != 0.5 {
-		t.Fatalf("ruch: %+v", got)
+		t.Fatalf("traffic: %+v", got)
 	}
 	if later := r.LiveFlow(context.Background(), rt, time.Now().Add(3*time.Hour)); later != nil || calls != len(got) {
-		t.Errorf("na później nie pyta TomTom: %v, zapytań %d", later, calls)
+		t.Errorf("asks TomTom for a later drive: %v, requests %d", later, calls)
 	}
 }
 
@@ -225,6 +225,6 @@ func TestFuelAlong(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(st) != 2 || st[0].Name != "stacja paliw" || st[1].Brand != "Orlen" || st[1].Km < 5 || st[1].Km > 6 {
-		t.Fatalf("stacje: %+v", st)
+		t.Fatalf("stations: %+v", st)
 	}
 }

@@ -47,7 +47,6 @@ func main() {
 		styles:  filepath.Join(publicDir, "map"),
 		pmtiles: env("PMTILES_BIN", "/pb/pmtiles"),
 	}
-	mapsOn := os.Getenv("MAP_DISABLE") == ""
 
 	watchDevices(app)
 	bindOwnership(app)
@@ -63,7 +62,7 @@ func main() {
 		maps.register(se)
 		maps.migrateLegacy()
 		// pierwsze uruchomienie (albo brak pliku) - mapa pobiera się w tle
-		if _, ok := maps.version(); !ok && mapsOn {
+		if _, ok := maps.version(); !ok && maps.config().Mode != "off" {
 			go maps.update(context.Background(), false)
 		}
 		// panel www - statyczne pliki z PUBLIC_DIR; PocketBase jako biblioteka nie ma flagi --publicDir
@@ -90,12 +89,8 @@ func main() {
 	// sprzątanie co noc (co i ile dni - access.go, nagrane jazdy zostają)
 	app.Cron().MustAdd("cleanup", "30 4 * * *", func() { cleanup(app) })
 
-	// nowa mapa raz w tygodniu (niedziela 3:15); pobiera tylko, gdy jest nowszy build
-	app.Cron().MustAdd("map", "15 3 * * 0", func() {
-		if mapsOn {
-			_ = maps.update(context.Background(), false)
-		}
-	})
+	// fresh map once a week (sunday 3:15); downloads only when there's a newer build, nothing when switched off
+	app.Cron().MustAdd("map", "15 3 * * 0", func() { _ = maps.update(context.Background(), false) })
 
 	if err := app.Start(); err != nil {
 		log.Fatal(err)

@@ -278,18 +278,18 @@ func registerDev(se *core.ServeEvent, router *routing.Router, maps *mapStore, ba
 			_, err = router.Valhalla.Route(ctx, testPoints)
 		case "graphhopper":
 			if router.GH.Key == "" {
-				return e.BadRequestError("brak GRAPHHOPPER_KEY", nil)
+				return e.BadRequestError("no GRAPHHOPPER_KEY", nil)
 			}
 			_, err = router.GH.Route(ctx, testPoints)
 		case "tomtom":
 			if router.TomTom.Key == "" {
-				return e.BadRequestError("brak TOMTOM_KEY", nil)
+				return e.BadRequestError("no TOMTOM_KEY", nil)
 			}
 			_, err = router.TomTom.TrafficTile(ctx, 10, 571, 337, false) // warszawa
 		case "overpass":
 			_, err = router.Overpass.FuelAlong(ctx, [][2]float64{{52.2297, 21.0122}, {52.24, 21.02}})
 		default:
-			return e.NotFoundError("nieznana usługa", nil)
+			return e.NotFoundError("unknown service", nil)
 		}
 		res := map[string]any{"ok": err == nil, "ms": time.Since(start).Milliseconds()}
 		if err != nil {
@@ -320,7 +320,7 @@ func devConfig(r *routing.Router, baseURL string) map[string]any {
 		"nominatim":       map[string]any{"host": host(r.Geo.URL)},
 		"tomtom":          map[string]any{"key": r.TomTom.Key != "", "host": host(r.TomTom.URL)},
 		"overpass":        map[string]any{"hosts": ov},
-		"map_auto_update": os.Getenv("MAP_DISABLE") == "",
+		"map_disable_env": os.Getenv("MAP_DISABLE") != "",
 		"map_bbox":        os.Getenv("MAP_BBOX"),
 		"max_parallel":    strconv.Itoa(cap(computing)),
 	}

@@ -137,7 +137,7 @@ func (o *Overpass) query(ctx context.Context, u, q string) ([]element, bool, err
 	var r struct{ Elements []element }
 	if err := json.Unmarshal(body, &r); err != nil {
 		// zamiast JSON-a strona błędu (np. przekroczony czas) - inny serwer
-		return nil, false, fmt.Errorf("%s: zła odpowiedź", req.URL.Host)
+		return nil, false, fmt.Errorf("%s: bad response", req.URL.Host)
 	}
 	return r.Elements, false, nil
 }
