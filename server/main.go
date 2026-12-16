@@ -9,11 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/types"
 
 	"hptm/server/routing"
 )
@@ -88,19 +86,8 @@ func main() {
 		return se.Next()
 	})
 
-	// sprzątanie: stara pamięć tras (90 dni), stare przebiegi (60 dni), zużyte kody parowania
-	app.Cron().MustAdd("cleanup", "30 4 * * *", func() {
-		for table, days := range map[string]int{"cache": 90, "rides": 60, "pairings": 1} {
-			col := "created"
-			if table == "cache" {
-				col = "updated"
-			}
-			cutoff := types.NowDateTime().AddDate(0, 0, -days).String()
-			if _, err := app.DB().NewQuery("DELETE FROM " + table + " WHERE " + col + " < {:c}").Bind(dbx.Params{"c": cutoff}).Execute(); err != nil {
-				log.Println("sprzątanie", table, err)
-			}
-		}
-	})
+	// sprzątanie co noc (co i ile dni - access.go, nagrane jazdy zostają)
+	app.Cron().MustAdd("cleanup", "30 4 * * *", func() { cleanup(app) })
 
 	// nowa mapa raz w tygodniu (niedziela 3:15); pobiera tylko, gdy jest nowszy build
 	app.Cron().MustAdd("map", "15 3 * * 0", func() {
