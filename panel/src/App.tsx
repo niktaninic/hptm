@@ -59,7 +59,7 @@ function Panel() {
   const [saved, setSaved] = useState<SavedRoute[]>([])
   const [notice, setNotice] = useState("")
   const [busy, setBusy] = useState(false)
-  const [qr, setQr] = useState<{ image: string; code: string; expires: string } | null>(null)
+  const [qr, setQr] = useState<{ ask: true } | { image: string; code: string; expires: string; trusted: boolean } | null>(null)
   const [slidersOpen, setSlidersOpen] = useState(false)
   const [pick, setPick] = useState<{ lat: number; lon: number; place: Place | null } | null>(null)
   const [rides, setRides] = useState<Record<string, RideInfo>>({}) // przebiegi, które jadą telefony (linia + podsumowanie)
@@ -267,10 +267,7 @@ function Panel() {
 
         <section>
           <h2><span className="no">01</span> urządzenia <span className="grow" />
-            <button className="small" onClick={() => safely(async () => {
-              const p = await createPairing()
-              setQr({ image: await QRCode.toDataURL(p.link, { width: 260, margin: 1 }), code: p.code, expires: p.expires })
-            })}><IconPlus /> dodaj</button>
+            <button className="small" onClick={() => setQr({ ask: true })}><IconPlus /> dodaj</button>
           </h2>
           {devices.length === 0 && <p className="muted">brak - dodaj telefon kodem QR.</p>}
           {devices.map((x) => {
@@ -283,6 +280,11 @@ function Panel() {
                 <span className="meta">
                   {moving ? `${Math.round(x.position!.v * 3.6)} km/h · ${Math.round(x.position!.progress * 100)}% · ×${x.position!.rate} · ` : ""}
                   {ago(x.last_seen)}
+                  {" · "}
+                  <button className="link" title="mój: widzi wszystko jak panel · cudzy: tylko swoje trasy, profile i przebiegi"
+                    onClick={(e) => { e.stopPropagation(); safely(async () => { await pb.collection("devices").update(x.id, { trusted: !x.trusted }) }) }}>
+                    {x.trusted ? "mój" : "cudzy"}
+                  </button>
                 </span>
               </div>
             )
@@ -555,10 +557,27 @@ function Panel() {
           </div>
         )}
       </main>
-      {qr && (
+      {qr && "ask" in qr && (
         <div className="backdrop" onClick={() => setQr(null)}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <h2>dodaj telefon</h2>
+            <h2>czyj to telefon?</h2>
+            <p className="muted">twój widzi i zmienia wszystko jak panel. cudzy widzi tylko swoje trasy, profile i przebiegi
+              oraz to, co mu każesz jechać. da się to potem przełączyć przy urządzeniu.</p>
+            <div className="buttons">
+              {([[true, "mój"], [false, "cudzy"]] as const).map(([trusted, label]) => (
+                <button key={label} className={trusted ? "primary" : ""} onClick={() => safely(async () => {
+                  const p = await createPairing(trusted)
+                  setQr({ image: await QRCode.toDataURL(p.link, { width: 260, margin: 1 }), code: p.code, expires: p.expires, trusted })
+                })}>{label}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {qr && "code" in qr && (
+        <div className="backdrop" onClick={() => setQr(null)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <h2>dodaj {qr.trusted ? "swój" : "cudzy"} telefon</h2>
             <img src={qr.image} alt="kod QR" />
             <p>zeskanuj zwykłym aparatem w telefonie z HPTM<br />albo wpisz w apce kod:</p>
             <b className="code">{qr.code}</b>

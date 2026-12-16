@@ -22,6 +22,8 @@ export type Scheduled = { ride: string; at: string; rate?: number }
 export type Position = { lat: number; lon: number; v: number; heading: number; progress: number; rate: number }
 export interface Device extends RecordModel {
   name: string
+  /** mój telefon - widzi wszystkie trasy, profile i przebiegi; cudzy tylko swoje */
+  trusted?: boolean
   model: string
   state: string
   ride: string
@@ -59,7 +61,8 @@ export const fetchPresets = () => pb.collection("presets").getFullList<Preset>({
 export const fetchStations = (rideId: string) => pb.send<{ stations: Station[] }>(`/api/hptm/rides/${rideId}/fuel`, {}).then((r) => r.stations)
 export const fetchPOI = (rideId: string) =>
   pb.send<{ poi: import("./signs").POI[]; counts: Record<string, number> }>(`/api/hptm/rides/${rideId}/poi`, {})
-export const createPairing = () => pb.send<{ code: string; expires: string; link: string }>("/api/hptm/pairing", { method: "POST" })
+/** trusted: mój telefon (widzi wszystko) albo cudzy (tylko swoje) */
+export const createPairing = (trusted: boolean) => pb.send<{ code: string; expires: string; link: string }>("/api/hptm/pairing", { method: "POST", body: { trusted } })
 export const sendCommand = (id: string, c: Command) =>
   pb.send(`/api/hptm/devices/${id}/command`, { method: "POST", body: c })
 

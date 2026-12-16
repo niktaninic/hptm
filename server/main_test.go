@@ -3,13 +3,16 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
-	
+
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
+	"github.com/pocketbase/pocketbase/tools/security"
 	"github.com/pocketbase/pocketbase/tools/types"
-)
 
+	"hptm/server/routing"
+)
 
 // świeża baza z naszymi migracjami (pusty katalog → pocketbase sam się stawia)
 func newApp(t *testing.T) *tests.TestApp {
@@ -18,7 +21,29 @@ func newApp(t *testing.T) *tests.TestApp {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bindOwnership(app)
 	return app
+}
+
+func device(t *testing.T, app core.App, name string, trusted bool) (*core.Record, string) {
+	t.Helper()
+	col, err := app.FindCollectionByNameOrId("devices")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := core.NewRecord(col)
+	d.SetEmail(strings.ToLower(name) + "@device.hptm.invalid")
+	d.SetPassword(security.RandomString(30))
+	d.Set("name", name)
+	d.Set("trusted", trusted)
+	if err := app.Save(d); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := d.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d, tok
 }
 
 func record(t *testing.T, app core.App, collection string, data map[string]any) *core.Record {
@@ -69,7 +94,69 @@ func TestCleanupKeepsRecordings(t *testing.T) {
 }
 
 // bug 3: cudzy telefon widział i kasował wszystko
+func TestDeviceIsolation(t *testing.T) {
+	cases := []struct {
+		name, who, method, url, body string
+		status                       int
+		want, notWant                []string
+	}{
+		{"cudzy telefon widzi tylko swoje trasy", "a", "GET", "/api/collections/routes/records", "", 200,
+			[]string{`"trasa-kumpla"`}, []string{`"trasa-innego"`, `"trasa-admina"`}},
+		{"mój telefon widzi wszystko", "t", "GET", "/api/collections/routes/records", "", 200,
+			[]string{`"trasa-kumpla"`, `"trasa-innego"`, `"trasa-admina"`}, nil},
+		{"cudzy telefon nie skasuje cudzej trasy", "a", "DELETE", "/api/collections/routes/records/ROUTE_B", "", 404, nil, nil},
+		{"cudzy telefon nie podszyje się pod właściciela", "a", "POST", "/api/collections/routes/records",
+			`{"name":"podrzutek","owner":"OWNER_B","points":[{"name":"x","lat":52.2,"lon":21}]}`, 200, []string{`"owner":"OWNER_A"`}, nil},
+		{"cudzy ślad gps niewidoczny w kolekcji", "a", "GET", "/api/collections/rides/records", "", 200, nil, []string{`"slad-innego"`}},
+		{"cudzy ślad gps niewidoczny przez api", "a", "GET", "/api/hptm/rides/RIDE_B", "", 404, nil, nil},
+		{"przebieg zlecony przez panel - telefon go dostaje", "a", "GET", "/api/hptm/rides/RIDE_CMD", "", 200, []string{`"samples"`}, nil},
+		{"mój telefon dostaje cudzy ślad", "t", "GET", "/api/hptm/rides/RIDE_B", "", 200, []string{`"samples"`}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			app := newApp(t)
+			pts := `[{"name":"x","lat":52.2,"lon":21}]`
+			a, ta := device(t, app, "kumpel", false)
+			b, _ := device(t, app, "inny", false)
+			_, tt := device(t, app, "moj", true)
+			record(t, app, "routes", map[string]any{"name": "trasa-kumpla", "owner": a.Id, "points": pts})
+			routeB := record(t, app, "routes", map[string]any{"name": "trasa-innego", "owner": b.Id, "points": pts})
+			record(t, app, "routes", map[string]any{"name": "trasa-admina", "points": pts})
+			rideB := record(t, app, "rides", map[string]any{"name": "slad-innego", "owner": b.Id, "recorded": true, "data": `{"samples":{"t":[0]}}`})
+			rideCmd := record(t, app, "rides", map[string]any{"name": "zlecony", "data": `{"samples":{"t":[0]}}`})
+			a.Set("ride", rideCmd.Id) // panel kazał kumplowi jechać „zlecony”
+			if err := app.Save(a); err != nil {
+				t.Fatal(err)
+			}
+			app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+				registerAPI(se, &routing.Router{}, "http://localhost")
+				registerExtras(se)
+				return se.Next()
+			})
+			r := strings.NewReplacer("ROUTE_B", routeB.Id, "RIDE_B", rideB.Id, "RIDE_CMD", rideCmd.Id, "OWNER_B", b.Id, "OWNER_A", a.Id)
+			tok := map[string]string{"a": ta, "t": tt}[c.who]
+			s := tests.ApiScenario{
+				Name: c.name, Method: c.method, URL: r.Replace(c.url),
+				Headers:        map[string]string{"Authorization": tok},
+				ExpectedStatus: c.status, NotExpectedContent: c.notWant,
+				TestAppFactory: func(testing.TB) *tests.TestApp { return app },
+			}
+			if c.body != "" {
+				s.Body = strings.NewReader(r.Replace(c.body))
+				s.Headers["Content-Type"] = "application/json"
+			}
+			for _, w := range c.want {
+				s.ExpectedContent = append(s.ExpectedContent, r.Replace(w))
+			}
+			if c.status >= 400 {
+				s.ExpectedContent = []string{`"data":{}`}
+			}
+			s.Test(t)
+		})
+	}
+}
 
+// bug 4 i 5: ADMIN_NETS bez doklejanych sieci, X-Real-IP tylko od zaufanego proxy
 func TestNetPolicy(t *testing.T) {
 	p := newNetPolicy("10.8.0.0/24", "10.8.0.1", "10.0.20.10")
 	req := func(peer, realIP string) *http.Request {

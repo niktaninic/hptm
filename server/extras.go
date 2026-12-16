@@ -118,6 +118,7 @@ func registerExtras(se *core.ServeEvent) {
 		rec := core.NewRecord(col)
 		rec.Id = id
 		rec.Set("name", name)
+		rec.Set("owner", ownerOf(e))
 		rec.Set("request", map[string]any{"recorded": true})
 		rec.Set("summary", sum)
 		rec.Set("line", line)

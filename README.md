@@ -54,6 +54,12 @@ proxy na innej maszynie: `BIND=0.0.0.0`, firewall wpuszcza na port tylko proxy, 
 panel admina pocketbase (`/_/`) wpuszcza tylko adresy z `ADMIN_NETS` (domyślnie localhost i sieci prywatne,
 ustawione sieci zastępują domyślne, nic nie jest doklejane). serwer w kontenerze chodzi jako zwykły użytkownik.
 
+### moje i cudze telefony
+
+parując telefon w panelu wybierasz, czy to **twój** telefon, czy **cudzy**. twój widzi i zmienia wszystko jak panel.
+cudzy widzi tylko swoje: trasy i profile, które sam zapisał, przebiegi, które sam policzył albo nagrał, i to,
+co panel kazał mu właśnie jechać. przełącznik jest też przy każdym urządzeniu w panelu.
+
 ## klucze (wszystkie opcjonalne)
 
 | zmienna | po co | bez niej |

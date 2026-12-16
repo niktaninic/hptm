@@ -50,6 +50,7 @@ func main() {
 	mapsOn := os.Getenv("MAP_DISABLE") == ""
 
 	watchDevices(app)
+	bindOwnership(app)
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		hardenSettings(se.App)

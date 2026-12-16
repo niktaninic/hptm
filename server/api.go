@@ -174,6 +174,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		rec := core.NewRecord(col)
 		rec.Id = id
 		rec.Set("name", req.Name)
+		rec.Set("owner", ownerOf(e))
 		rec.Set("request", req)
 		rec.Set("summary", res.Summary)
 		rec.Set("line", res.Line)
@@ -202,6 +203,9 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		if err != nil {
 			return e.NotFoundError("nie ma takiego przebiegu", nil)
 		}
+		if !canSeeRide(e, rec) {
+			return e.NotFoundError("nie ma takiego przebiegu", nil) // cudzy - udajemy, że nie ma
+		}
 		raw, _ := rec.Get("data").(types.JSONRaw)
 		e.Response.Header().Set("Cache-Control", "private, max-age=86400")
 		return e.Blob(http.StatusOK, "application/json", raw)
@@ -212,6 +216,9 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
 		if err != nil {
 			return e.NotFoundError("nie ma takiego przebiegu", nil)
+		}
+		if !canSeeRide(e, rec) {
+			return e.NotFoundError("nie ma takiego przebiegu", nil) // cudzy - udajemy, że nie ma
 		}
 		var line [][2]float64
 		if err := rec.UnmarshalJSONField("line", &line); err != nil || len(line) < 2 {
@@ -229,6 +236,9 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
 		if err != nil {
 			return e.NotFoundError("nie ma takiego przebiegu", nil)
+		}
+		if !canSeeRide(e, rec) {
+			return e.NotFoundError("nie ma takiego przebiegu", nil) // cudzy - udajemy, że nie ma
 		}
 		var line [][2]float64
 		if err := rec.UnmarshalJSONField("line", &line); err != nil || len(line) < 2 {
@@ -248,6 +258,11 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 
 	// panel: nowy kod parowania (QR) - ważny 10 minut, jednorazowy
 	g.POST("/pairing", func(e *core.RequestEvent) error {
+		// trusted: „mój telefon” (widzi wszystko) czy cudzy (tylko swoje). bez body = cudzy, bezpieczniej
+		var b struct {
+			Trusted bool `json:"trusted"`
+		}
+		_ = e.BindBody(&b)
 		col, err := e.App.FindCollectionByNameOrId("pairings")
 		if err != nil {
 			return err
@@ -257,6 +272,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		rec := core.NewRecord(col)
 		rec.Set("code", code)
 		rec.Set("expires", expires)
+		rec.Set("trusted", b.Trusted)
 		if err := e.App.Save(rec); err != nil {
 			return err
 		}
@@ -299,6 +315,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 			dev.Set("name", truncate(name, 80))
 			dev.Set("model", truncate(b.Model, 120))
 			dev.Set("state", "new")
+			dev.Set("trusted", p.GetBool("trusted"))
 			dev.Set("last_seen", types.NowDateTime())
 			return tx.Save(dev)
 		})
@@ -390,7 +407,7 @@ func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
 		if err != nil || at.Before(time.Now().Add(-time.Minute)) || at.After(time.Now().Add(8*24*time.Hour)) {
 			return e.BadRequestError("godzina startu: od teraz do tygodnia naprzód", nil)
 		}
-		if _, err := e.App.FindRecordById("rides", b.Ride); err != nil {
+		if r, err := e.App.FindRecordById("rides", b.Ride); err != nil || !canSeeRide(e, r) {
 			return e.BadRequestError("nie ma takiego przebiegu", nil)
 		}
 		if b.Rate < 0 || b.Rate > 100 {

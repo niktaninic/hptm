@@ -269,6 +269,69 @@ func init() {
 		rides.Fields.RemoveByName("recorded")
 		return app.Save(rides)
 	}, "5_speed_recorded_presets.go")
+
+	// 6: właściciel tras, profili i przebiegów + telefony „moje” (trusted) i „cudze”.
+	// wszystko, co już jest, zostaje wspólne (owner pusty), a sparowane do tej pory telefony to „moje”.
+	core.AppMigrations.Register(func(app core.App) error {
+		for _, name := range ownedCollections {
+			col, err := app.FindCollectionByNameOrId(name)
+			if err != nil {
+				return err
+			}
+			col.Fields.Add(&core.TextField{Name: "owner", Max: 30})
+			col.AddIndex("idx_"+name+"_owner", false, "owner", "")
+			col.ListRule, col.ViewRule = types.Pointer(deviceSees), types.Pointer(deviceSees)
+			if name == "rides" {
+				col.CreateRule, col.UpdateRule, col.DeleteRule = nil, nil, nil // tylko przez /api/hptm
+			} else {
+				col.CreateRule = types.Pointer(`@request.auth.collectionName = "devices"`)
+				col.UpdateRule, col.DeleteRule = types.Pointer(deviceSees), types.Pointer(deviceSees)
+			}
+			if err := app.Save(col); err != nil {
+				return err
+			}
+		}
+		for _, name := range []string{"devices", "pairings"} {
+			col, err := app.FindCollectionByNameOrId(name)
+			if err != nil {
+				return err
+			}
+			col.Fields.Add(&core.BoolField{Name: "trusted"})
+			if err := app.Save(col); err != nil {
+				return err
+			}
+		}
+		_, err := app.DB().NewQuery("UPDATE devices SET trusted = TRUE").Execute()
+		return err
+	}, func(app core.App) error {
+		authed := types.Pointer("@request.auth.id != ''")
+		for _, name := range ownedCollections {
+			col, err := app.FindCollectionByNameOrId(name)
+			if err != nil {
+				return err
+			}
+			col.Fields.RemoveByName("owner")
+			col.RemoveIndex("idx_" + name + "_owner")
+			col.ListRule, col.ViewRule = authed, authed
+			if name != "rides" {
+				col.CreateRule, col.UpdateRule, col.DeleteRule = authed, authed, authed
+			}
+			if err := app.Save(col); err != nil {
+				return err
+			}
+		}
+		for _, name := range []string{"devices", "pairings"} {
+			col, err := app.FindCollectionByNameOrId(name)
+			if err != nil {
+				return err
+			}
+			col.Fields.RemoveByName("trusted")
+			if err := app.Save(col); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, "6_owner_trusted.go")
 }
 
 var legacyProfiles = map[string]string{"spokojny": "calm", "normalny": "normal", "wariat": "crazy"}
