@@ -21,15 +21,20 @@ FROM golang:1.27-alpine AS pmtiles
 RUN GOBIN=/out go install github.com/protomaps/go-pmtiles@v1.31.2
 
 # czcionki i ikony mapy (Protomaps basemaps-assets) - tylko to, czego używają nasze style
-FROM alpine:3.20 AS assets
+FROM alpine:3.25 AS assets
 RUN apk add --no-cache tar && wget -qO- https://github.com/protomaps/basemaps-assets/archive/refs/heads/main.tar.gz \
     | tar xz -C /tmp --wildcards 'basemaps-assets-main/fonts/Noto Sans Regular/*' \
         'basemaps-assets-main/fonts/Noto Sans Medium/*' 'basemaps-assets-main/fonts/Noto Sans Italic/*' \
         'basemaps-assets-main/sprites/v4/*' \
  && mv /tmp/basemaps-assets-main /assets
 
-FROM alpine:3.20
+FROM alpine:3.25
 ENV TZ=Europe/Warsaw
+# serwer chodzi jako zwykły użytkownik. root jest tylko na start w entrypoincie (poprawia właściciela danych
+# z wolumenu, potem su-exec i do widzenia)
+RUN apk add --no-cache su-exec tzdata \
+ && addgroup -S -g 10001 hptm && adduser -S -D -H -u 10001 -G hptm hptm \
+ && mkdir -p /pb/pb_data && chown hptm:hptm /pb/pb_data
 WORKDIR /pb
 COPY --from=build /hptm /pb/hptm
 COPY --from=panel /panel/dist /pb/pb_public
