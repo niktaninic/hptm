@@ -12,7 +12,7 @@ the phone gets a ready list of samples and just plays it back as its location. o
 to drive phones from your computer, and the server hosts the map itself (poland, any country, or none), so nothing
 depends on google. panel and app speak english and polish.
 
-![panel](docs/panel-en.png)
+![panel: a phone driving Warszawa → Łódź](docs/panel-drive-en.gif)
 
 <img src="docs/panel-phone-en.png" width="300" alt="panel on a phone"> <img src="docs/map-settings-en.png" width="380" alt="map settings">
 

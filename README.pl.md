@@ -11,7 +11,7 @@ telefon dostaje gotową listę próbek i tylko ją odtwarza jako lokalizację. p
 do sterowania telefonami z kompa i sam serwuje mapę (polska, dowolny kraj albo żadna), więc nic nie zależy od google.
 panel i apka gadają po polsku i po angielsku.
 
-![panel](docs/panel-pl.png)
+![panel: telefon jedzie Warszawa → Łódź](docs/panel-drive-pl.gif)
 
 <img src="docs/panel-phone-pl.png" width="300" alt="panel na telefonie"> <img src="docs/map-settings-pl.png" width="380" alt="ustawienia mapy">
 
