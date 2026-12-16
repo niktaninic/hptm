@@ -51,6 +51,8 @@ func speedProfile(r engine.Ride) [][3]float64 {
 
 // recordedSamples - to, co apka nagrała prawdziwym GPS-em (kolumny jak w przebiegu).
 type recordedRide struct {
+	// ID - nadaje telefon (15 znaków a-z0-9), żeby ponowiona wysyłka po zerwanym połączeniu nie robiła duplikatu
+	ID      string         `json:"id"`
 	Name    string         `json:"name"`
 	Samples engine.Samples `json:"samples"`
 }
@@ -83,7 +85,18 @@ func registerExtras(se *core.ServeEvent) {
 		if name == "" {
 			name = "nagranie " + time.Now().In(warsaw()).Format("02.01 15:04")
 		}
-		id := security.RandomStringWithAlphabet(15, "abcdefghijklmnopqrstuvwxyz0123456789")
+		id := in.ID
+		if !validID(id) {
+			id = security.RandomStringWithAlphabet(15, "abcdefghijklmnopqrstuvwxyz0123456789")
+		} else if old, err := e.App.FindRecordById("rides", id); err == nil {
+			// to samo nagranie drugi raz (telefon nie dostał odpowiedzi) - oddajemy to, co już jest
+			if !canSeeRide(e, old) {
+				return e.BadRequestError("zajęte id nagrania", nil)
+			}
+			var sum engine.Summary
+			_ = old.UnmarshalJSONField("summary", &sum)
+			return e.JSON(http.StatusOK, map[string]any{"id": old.Id, "name": old.GetString("name"), "summary": sum, "duplicate": true})
+		}
 		ride := engine.Ride{Version: 1, ID: id, Name: name, Samples: s}
 
 		// podsumowanie i linia do mapy
@@ -131,6 +144,18 @@ func registerExtras(se *core.ServeEvent) {
 		}
 		return e.JSON(http.StatusOK, map[string]any{"id": id, "name": name, "summary": sum, "line": line})
 	}).Bind(apis.RequireAuth(), apis.BodyLimit(32<<20))
+}
+
+func validID(id string) bool {
+	if len(id) != 15 {
+		return false
+	}
+	for _, c := range id {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 func warsaw() *time.Location {
