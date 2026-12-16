@@ -179,7 +179,7 @@ main { position: relative; min-height: 300px; }
 /* wynik: arkusz liczb */
 .result { margin-top: 18px; border-top: 2px solid var(--accent); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .result .title { font: 600 20px/1.15 var(--cond); }
-.sheet { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); }
+.sheet { display: grid; grid-template-columns: repeat(4, minmax(max-content, 1fr)); border: 1px solid var(--line); }
 .sheet div { padding: 8px 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sheet div:last-child { border-right: none; }
 .sheet b { font: 700 18px/1.1 var(--mono); letter-spacing: -0.03em; white-space: nowrap; }
