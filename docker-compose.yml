@@ -1,0 +1,15 @@
+# hptm: serwer (pocketbase + trasy + symulacja). wdrożenie: deploy/deploy.sh
+services:
+  pb:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}            # wersja w panelu deweloperskim (deploy.sh)
+        BUILT_AT: ${BUILT_AT:-}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${BIND:-0.0.0.0}:${PORT:-8090}:8090"   # wystaw tylko dla reverse proxy (ono ustawia X-Real-IP)
+    volumes:
+      - ./data/pb:/pb/pb_data                   # baza: urządzenia, trasy, przebiegi, pamięć tras

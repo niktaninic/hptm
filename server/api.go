@@ -1,0 +1,482 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/security"
+	"github.com/pocketbase/pocketbase/tools/types"
+
+	"hptm/server/engine"
+	"hptm/server/routing"
+)
+
+// rideRequest - POST /api/hptm/rides
+type rideRequest struct {
+	Points  []routing.Place         `json:"points"`
+	Name    string                  `json:"name,omitempty"`
+	Profile string                  `json:"profile,omitempty"`
+	Classes map[string]engine.Range `json:"classes,omitempty"`
+	// loop - po dojechaniu jedzie od nowa (trasa domknięta do startu).
+	Loop bool `json:"loop,omitempty"`
+	// RoundTrip - tam i z powrotem tą samą drogą.
+	RoundTrip bool   `json:"round_trip,omitempty"`
+	Source    string `json:"source,omitempty"` // "", "graphhopper", "valhalla"
+	Seed      uint64 `json:"seed,omitempty"`
+	// departure - kiedy rusza (RFC 3339); puste = teraz. od tego zależy tłok na drogach.
+	Departure string `json:"departure,omitempty"`
+	// signals - światła klikniete na mapie (zawsze czerwone n s / zawsze zielone), GreenWave - zielona fala
+	Signals   []engine.SignalRule `json:"signals,omitempty"`
+	GreenWave bool                `json:"green_wave,omitempty"`
+}
+
+const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // bez 0/O i 1/I
+
+// ogranicza liczbę naraz liczonych przebiegów (mały kontener)
+var computing = make(chan struct{}, 2)
+
+func isDevice(e *core.RequestEvent) bool {
+	return e.Auth != nil && e.Auth.Collection().Name == "devices"
+}
+
+func registerAPI(se *core.ServeEvent, router *routing.Router, baseURL string) {
+	g := se.Router.Group("/api/hptm")
+
+	// profile jazdy (do suwaków)
+	g.GET("/profiles", func(e *core.RequestEvent) error {
+		return e.JSON(http.StatusOK, map[string]any{"profiles": engine.Profiles, "classes": engine.DriveClasses,
+			"features": map[string]bool{"traffic": router.TomTom.Key != "", "fuel": router.Overpass != nil, "poi": router.Overpass != nil, "notify": ntfyURL != ""}})
+	}).Bind(apis.RequireAuth())
+
+	// wyszukiwarka miejsc (Nominatim z pamięcią) albo „lat, lon”
+	g.GET("/search", func(e *core.RequestEvent) error {
+		res, err := router.Search(e.Request.Context(), e.Request.URL.Query().Get("q"))
+		if err != nil {
+			return e.BadRequestError("nie udało się wyszukać: "+err.Error(), nil)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"results": res})
+	}).Bind(apis.RequireAuth())
+
+	// nazwa miejsca dla punktu z mapy (przytrzymanie palca w panelu)
+	g.GET("/reverse", func(e *core.RequestEvent) error {
+		q := e.Request.URL.Query()
+		lat, e1 := strconv.ParseFloat(q.Get("lat"), 64)
+		lon, e2 := strconv.ParseFloat(q.Get("lon"), 64)
+		if e1 != nil || e2 != nil || lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+			return e.BadRequestError("złe współrzędne", nil)
+		}
+		return e.JSON(http.StatusOK, router.Reverse(e.Request.Context(), lat, lon))
+	}).Bind(apis.RequireAuth())
+
+	// natężenie ruchu na mapie (kafelki TomTom przez nas - klucz zostaje na serwerze)
+	se.Router.GET("/map/traffic/{z}/{x}/{y}", func(e *core.RequestEvent) error {
+		z, e1 := strconv.Atoi(e.Request.PathValue("z"))
+		x, e2 := strconv.Atoi(e.Request.PathValue("x"))
+		y, e3 := strconv.Atoi(strings.TrimSuffix(e.Request.PathValue("y"), ".png"))
+		if e1 != nil || e2 != nil || e3 != nil || z < 4 || z > 20 || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
+			return e.BadRequestError("zły kafelek", nil)
+		}
+		png, err := router.TomTom.TrafficTile(e.Request.Context(), z, x, y, e.Request.URL.Query().Get("dark") == "1")
+		if err != nil {
+			if errors.Is(err, routing.ErrTileLimit) {
+				return e.NoContent(http.StatusNoContent)
+			}
+			return e.Error(http.StatusBadGateway, err.Error(), nil)
+		}
+		e.Response.Header().Set("Cache-Control", "private, max-age=120")
+		return e.Blob(http.StatusOK, "image/png", png)
+	}).Bind(apis.RequireAuth())
+
+	// trasa + symulacja jazdy → zapisany przebieg
+	g.POST("/rides", func(e *core.RequestEvent) error {
+		var req rideRequest
+		if err := e.BindBody(&req); err != nil {
+			return e.BadRequestError("złe zlecenie", err)
+		}
+		if len(req.Signals) > 300 {
+			return e.BadRequestError("za dużo ręcznie ustawionych świateł (max 300)", nil)
+		}
+		if len(req.Points) < 2 || len(req.Points) > 25 {
+			return e.BadRequestError("potrzeba od 2 do 25 punktów", nil)
+		}
+		profile, err := engine.ProfileByName(req.Profile, req.Classes)
+		if err != nil {
+			return e.BadRequestError(err.Error(), nil)
+		}
+		pts := make([]engine.Point, 0, len(req.Points)*2)
+		for _, p := range req.Points {
+			pts = append(pts, engine.Point{Lat: p.Lat, Lon: p.Lon})
+		}
+		if req.RoundTrip {
+			for i := len(req.Points) - 2; i >= 0; i-- {
+				pts = append(pts, engine.Point{Lat: req.Points[i].Lat, Lon: req.Points[i].Lon})
+			}
+		} else if req.Loop && engine.Distance(pts[0], pts[len(pts)-1]) > 50 {
+			pts = append(pts, pts[0]) // pętla domyka się do startu
+		}
+		if req.Name == "" {
+			req.Name = routeName(req)
+		}
+		if req.Seed == 0 {
+			req.Seed = rand.Uint64()
+		}
+		departure := time.Now()
+		if req.Departure != "" {
+			d, err := time.Parse(time.RFC3339, req.Departure)
+			if err != nil {
+				return e.BadRequestError("zła godzina startu", nil)
+			}
+			departure = d
+		}
+		req.Departure = departure.UTC().Format(time.RFC3339)
+
+		select {
+		case computing <- struct{}{}:
+			defer func() { <-computing }()
+		case <-e.Request.Context().Done():
+			return e.Request.Context().Err()
+		}
+
+		rt, err := router.Route(e.Request.Context(), pts, req.Source)
+		if err != nil {
+			return e.Error(http.StatusBadGateway, err.Error(), nil)
+		}
+		id := security.RandomStringWithAlphabet(15, "abcdefghijklmnopqrstuvwxyz0123456789")
+		live := router.LiveFlow(e.Request.Context(), rt, departure)
+		var stops []engine.Stop
+		for _, p := range req.Points[1 : len(req.Points)-1] {
+			if p.StopS > 0 {
+				stops = append(stops, engine.Stop{Lat: p.Lat, Lon: p.Lon, DurationS: math.Min(p.StopS, 12*3600)})
+			}
+		}
+		res, err := engine.Simulate(rt, engine.Options{ID: id, Name: req.Name, Profile: profile, Seed: req.Seed, Loop: req.Loop, Departure: departure, Live: live, Stops: stops,
+			Signals: req.Signals, GreenWave: req.GreenWave})
+		if err != nil {
+			return e.BadRequestError(err.Error(), nil)
+		}
+
+		col, err := e.App.FindCollectionByNameOrId("rides")
+		if err != nil {
+			return err
+		}
+		rec := core.NewRecord(col)
+		rec.Id = id
+		rec.Set("name", req.Name)
+		rec.Set("request", req)
+		rec.Set("summary", res.Summary)
+		rec.Set("line", res.Line)
+		speed := speedProfile(res.Ride)
+		rec.Set("speed", speed)
+		data, _ := json.Marshal(res.Ride)
+		rec.Set("data", types.JSONRaw(data))
+		if err := e.App.Save(rec); err != nil {
+			return err
+		}
+		// znaki przy trasie liczą się w tle (Overpass bywa wolny) - zanim panel o nie spyta, często są już w pamięci
+		go func(line [][2]float64) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			_, _ = router.POIAlong(ctx, id, line)
+		}(res.Line)
+		return e.JSON(http.StatusOK, map[string]any{
+			"id": id, "name": req.Name, "summary": res.Summary, "line": res.Line, "segments": res.Ride.Segments,
+			"departure": req.Departure, "live": len(live) > 0, "speed": speed,
+		})
+	}).Bind(apis.RequireAuth(), apis.BodyLimit(1<<20))
+
+	// pełny przebieg (próbki) do odtworzenia na telefonie
+	g.GET("/rides/{id}", func(e *core.RequestEvent) error {
+		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("nie ma takiego przebiegu", nil)
+		}
+		raw, _ := rec.Get("data").(types.JSONRaw)
+		e.Response.Header().Set("Cache-Control", "private, max-age=86400")
+		return e.Blob(http.StatusOK, "application/json", raw)
+	}).Bind(apis.RequireAuth()) // gzip robi warstwa www (web.go)
+
+	// stacje paliw wzdłuż policzonego przebiegu (edytor postojów w panelu)
+	g.GET("/rides/{id}/fuel", func(e *core.RequestEvent) error {
+		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("nie ma takiego przebiegu", nil)
+		}
+		var line [][2]float64
+		if err := rec.UnmarshalJSONField("line", &line); err != nil || len(line) < 2 {
+			return e.BadRequestError("przebieg bez linii", nil)
+		}
+		st, err := router.FuelAlong(e.Request.Context(), rec.Id, line)
+		if err != nil {
+			return e.Error(http.StatusBadGateway, "nie udało się pobrać stacji: "+err.Error(), nil)
+		}
+		return e.JSON(http.StatusOK, map[string]any{"stations": st})
+	}).Bind(apis.RequireAuth())
+
+	// sygnalizacja, STOP, przejścia, przejazdy kolejowe i fotoradary przy przebiegu (mapa w panelu i w apce)
+	g.GET("/rides/{id}/poi", func(e *core.RequestEvent) error {
+		rec, err := e.App.FindRecordById("rides", e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("nie ma takiego przebiegu", nil)
+		}
+		var line [][2]float64
+		if err := rec.UnmarshalJSONField("line", &line); err != nil || len(line) < 2 {
+			return e.BadRequestError("przebieg bez linii", nil)
+		}
+		p, err := router.POIAlong(e.Request.Context(), rec.Id, line)
+		if err != nil {
+			return e.Error(http.StatusBadGateway, "nie udało się pobrać znaków: "+err.Error(), nil)
+		}
+		counts := map[string]int{}
+		for _, x := range p {
+			counts[x.Kind]++
+		}
+		e.Response.Header().Set("Cache-Control", "private, max-age=86400")
+		return e.JSON(http.StatusOK, map[string]any{"poi": p, "counts": counts})
+	}).Bind(apis.RequireAuth())
+
+	// panel: nowy kod parowania (QR) - ważny 10 minut, jednorazowy
+	g.POST("/pairing", func(e *core.RequestEvent) error {
+		col, err := e.App.FindCollectionByNameOrId("pairings")
+		if err != nil {
+			return err
+		}
+		code := security.RandomStringWithAlphabet(8, codeAlphabet)
+		expires := types.NowDateTime().Add(10 * time.Minute)
+		rec := core.NewRecord(col)
+		rec.Set("code", code)
+		rec.Set("expires", expires)
+		if err := e.App.Save(rec); err != nil {
+			return err
+		}
+		link := "hptm://pair?s=" + url.QueryEscape(baseURL) + "&c=" + code
+		return e.JSON(http.StatusOK, map[string]any{"code": code, "expires": expires, "link": link})
+	}).Bind(apis.RequireSuperuserAuth())
+
+	// telefon: kod z QR → konto urządzenia + token
+	g.POST("/pair", func(e *core.RequestEvent) error {
+		var b struct {
+			Code  string `json:"code"`
+			Name  string `json:"name"`
+			Model string `json:"model"`
+		}
+		if err := e.BindBody(&b); err != nil {
+			return e.BadRequestError("złe dane", err)
+		}
+		code := strings.ToUpper(strings.TrimSpace(b.Code))
+		var dev *core.Record
+		err := e.App.RunInTransaction(func(tx core.App) error {
+			p, err := tx.FindFirstRecordByData("pairings", "code", code)
+			if err != nil || p.GetBool("used") || p.GetDateTime("expires").Time().Before(time.Now()) {
+				return fmt.Errorf("kod nieważny")
+			}
+			p.Set("used", true)
+			if err := tx.Save(p); err != nil {
+				return err
+			}
+			col, err := tx.FindCollectionByNameOrId("devices")
+			if err != nil {
+				return err
+			}
+			dev = core.NewRecord(col)
+			dev.SetEmail(strings.ToLower(security.RandomStringWithAlphabet(16, "abcdefghijklmnopqrstuvwxyz0123456789")) + "@device.hptm.invalid")
+			dev.SetPassword(security.RandomString(40))
+			name := strings.TrimSpace(b.Name)
+			if name == "" {
+				name = b.Model
+			}
+			dev.Set("name", truncate(name, 80))
+			dev.Set("model", truncate(b.Model, 120))
+			dev.Set("state", "new")
+			dev.Set("last_seen", types.NowDateTime())
+			return tx.Save(dev)
+		})
+		if err != nil {
+			return e.BadRequestError("kod nieważny albo już użyty - wygeneruj nowy w panelu", nil)
+		}
+		return apis.RecordAuthResponse(e, dev, "code", nil)
+	}).Bind(apis.BodyLimit(4096))
+
+	// telefon: stan i pozycja (co kilka sekund) → panel widzi przez realtime
+	g.POST("/state", func(e *core.RequestEvent) error {
+		if !isDevice(e) {
+			return e.ForbiddenError("tylko dla urządzeń", nil)
+		}
+		var b struct {
+			State    string          `json:"state"`
+			Ride     string          `json:"ride"`
+			Position json.RawMessage `json:"position"`
+		}
+		if err := e.BindBody(&b); err != nil {
+			return e.BadRequestError("złe dane", err)
+		}
+		rec, err := e.App.FindRecordById("devices", e.Auth.Id)
+		if err != nil {
+			return e.NotFoundError("", nil)
+		}
+		rec.Set("state", truncate(b.State, 20))
+		rec.Set("ride", truncate(b.Ride, 30))
+		if len(b.Position) > 0 {
+			rec.Set("position", types.JSONRaw(b.Position))
+		}
+		rec.Set("last_seen", types.NowDateTime())
+		if err := e.App.Save(rec); err != nil {
+			return err
+		}
+		return e.NoContent(http.StatusNoContent)
+	}).Bind(apis.RequireAuth("devices"), apis.BodyLimit(4096))
+
+	// panel: polecenie dla telefonu (jedź / pauza / wznów / tempo / stop)
+	g.POST("/devices/{id}/command", func(e *core.RequestEvent) error {
+		var b struct {
+			Action string  `json:"action"`
+			Ride   string  `json:"ride,omitempty"`
+			Rate   float64 `json:"rate,omitempty"`
+			FromS  float64 `json:"from_s,omitempty"`
+		}
+		if err := e.BindBody(&b); err != nil {
+			return e.BadRequestError("złe dane", err)
+		}
+		switch b.Action {
+		case "drive":
+			if _, err := e.App.FindRecordById("rides", b.Ride); err != nil {
+				return e.BadRequestError("nie ma takiego przebiegu", nil)
+			}
+		case "pause", "resume", "stop":
+		case "rate":
+			if b.Rate <= 0 || b.Rate > 100 {
+				return e.BadRequestError("tempo 0-100", nil)
+			}
+		default:
+			return e.BadRequestError("nieznana akcja", nil)
+		}
+		rec, err := e.App.FindRecordById("devices", e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("nie ma takiego urządzenia", nil)
+		}
+		cmd := map[string]any{"seq": time.Now().UnixMilli(), "action": b.Action, "ride": b.Ride, "rate": b.Rate, "from_s": b.FromS}
+		rec.Set("command", cmd)
+		if err := e.App.Save(rec); err != nil {
+			return err
+		}
+		return e.JSON(http.StatusOK, cmd)
+	}).Bind(apis.RequireSuperuserAuth())
+
+	// panel: zaplanuj start o godzinie (serwer wyśle „jedź”, telefon nic nie musi pamiętać)
+	g.POST("/devices/{id}/schedule", func(e *core.RequestEvent) error {
+		if !e.HasSuperuserAuth() && !(isDevice(e) && e.Auth.Id == e.Request.PathValue("id")) {
+			return e.ForbiddenError("tylko panel albo ten telefon", nil)
+		}
+		var b struct {
+			Ride string  `json:"ride"`
+			At   string  `json:"at"`
+			Rate float64 `json:"rate,omitempty"`
+		}
+		if err := e.BindBody(&b); err != nil {
+			return e.BadRequestError("złe dane", err)
+		}
+		at, err := time.Parse(time.RFC3339, b.At)
+		if err != nil || at.Before(time.Now().Add(-time.Minute)) || at.After(time.Now().Add(8*24*time.Hour)) {
+			return e.BadRequestError("godzina startu: od teraz do tygodnia naprzód", nil)
+		}
+		if _, err := e.App.FindRecordById("rides", b.Ride); err != nil {
+			return e.BadRequestError("nie ma takiego przebiegu", nil)
+		}
+		if b.Rate < 0 || b.Rate > 100 {
+			return e.BadRequestError("tempo 0-100", nil)
+		}
+		rec, err := e.App.FindRecordById("devices", e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("nie ma takiego urządzenia", nil)
+		}
+		sch := map[string]any{"ride": b.Ride, "at": at.UTC().Format(time.RFC3339), "rate": b.Rate}
+		rec.Set("scheduled", sch)
+		if err := e.App.Save(rec); err != nil {
+			return err
+		}
+		return e.JSON(http.StatusOK, sch)
+	}).Bind(apis.RequireAuth())
+
+	g.DELETE("/devices/{id}/schedule", func(e *core.RequestEvent) error {
+		if !e.HasSuperuserAuth() && !(isDevice(e) && e.Auth.Id == e.Request.PathValue("id")) {
+			return e.ForbiddenError("tylko panel albo ten telefon", nil)
+		}
+		rec, err := e.App.FindRecordById("devices", e.Request.PathValue("id"))
+		if err != nil {
+			return e.NotFoundError("nie ma takiego urządzenia", nil)
+		}
+		rec.Set("scheduled", nil)
+		if err := e.App.Save(rec); err != nil {
+			return err
+		}
+		return e.NoContent(http.StatusNoContent)
+	}).Bind(apis.RequireAuth())
+}
+
+// runSchedules - co kilka sekund: zaplanowane starty, których czas minął → polecenie „jedź”.
+// jak serwer leżał w chwili startu, telefon rusza od miejsca, w którym by już był (from_s).
+func runSchedules(app core.App) {
+	recs, err := app.FindRecordsByFilter("devices", "scheduled != null && scheduled != ''", "", 0, 0)
+	if err != nil {
+		return
+	}
+	for _, rec := range recs {
+		var sch struct {
+			Ride string  `json:"ride"`
+			At   string  `json:"at"`
+			Rate float64 `json:"rate"`
+		}
+		if err := rec.UnmarshalJSONField("scheduled", &sch); err != nil || sch.Ride == "" {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, sch.At)
+		if err != nil || time.Now().Before(at) {
+			continue
+		}
+		cmd := map[string]any{"seq": time.Now().UnixMilli(), "action": "drive", "ride": sch.Ride, "rate": sch.Rate,
+			"from_s": math.Floor(time.Since(at).Seconds())}
+		if time.Since(at) < 10*time.Second {
+			cmd["from_s"] = 0.0
+		}
+		rec.Set("command", cmd)
+		rec.Set("scheduled", nil)
+		if err := app.Save(rec); err != nil {
+			log.Println("zaplanowany start:", err)
+		}
+	}
+}
+
+func routeName(r rideRequest) string {
+	n := func(p routing.Place) string {
+		if p.Name != "" {
+			return p.Name
+		}
+		return fmt.Sprintf("%.4f, %.4f", p.Lat, p.Lon)
+	}
+	s := n(r.Points[0]) + " → " + n(r.Points[len(r.Points)-1])
+	if r.RoundTrip {
+		s += " i z powrotem"
+	} else if r.Loop {
+		s += " (pętla)"
+	}
+	return s
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
